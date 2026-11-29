@@ -31,6 +31,7 @@ import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.CookieManager;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -273,6 +274,13 @@ public class MainActivity extends Activity {
                 handler.cancel();
                 showError(getString(R.string.error_title), getString(R.string.error_secure_detail));
             }
+
+            @Override
+            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                // A crashed WebView renderer must never expose a blank/broken webpage.
+                showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
+                return true;
+            }
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
@@ -393,6 +401,10 @@ public class MainActivity extends Activity {
         retryPending = false;
         handler.removeCallbacks(timeoutTask);
         handler.removeCallbacks(retryTask);
+        if (webView != null) {
+            webView.stopLoading();
+            webView.clearHistory();
+        }
         errorTitle.setText(title);
         errorDetail.setText(detail);
         loadingView.setVisibility(View.GONE);
@@ -557,6 +569,17 @@ public class MainActivity extends Activity {
                     if (errorShown) {
                         lastAttemptAt = -AUTO_RETRY_GAP_MS;
                         attemptLoad();
+                    }
+                });
+            }
+
+            @Override
+            public void onLost(Network network) {
+                // The user must never see a half-broken webpage when connectivity drops.
+                runOnUiThread(() -> {
+                    if (!errorShown) {
+                        showError(getString(R.string.error_no_internet),
+                                getString(R.string.error_internet_detail));
                     }
                 });
             }
