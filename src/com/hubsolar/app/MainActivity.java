@@ -139,9 +139,9 @@ public class MainActivity extends Activity {
                 hookLogout();
                 setTimeout(hookLogout, 400);
 
-                // Sign-in page only.
-                var u = document.getElementById('username');
-                var p = document.getElementById('password');
+                // Sign-in page only. Hub Solar login page uses id="u" and id="p".
+                var u = document.getElementById('u');
+                var p = document.getElementById('p');
                 if (!u || !p) return;
                 var form = u.form || p.form || document.querySelector('form');
                 if (!form) return;
@@ -593,6 +593,7 @@ public class MainActivity extends Activity {
             name = "hub_solar_export.xlsx";
         }
         exportSaveName = name;
+        Toast.makeText(this, R.string.diag_export_seen, Toast.LENGTH_SHORT).show();
         inject(fetchExportJS(url, name));
         showExportOverlay();
     }
@@ -811,11 +812,24 @@ public class MainActivity extends Activity {
 
     // ---------------------------------------------------------------- downloads
 
-    /** Regular WebView downloads go through DownloadManager. Exports are handled separately
-     *  by the JS export hook and handleExportNavigation, so they are skipped here. */
+    /** Regular WebView downloads go through DownloadManager. If the download looks like an
+     *  export (xlsx/csv/etc.), capture it natively and open Android "Save As" instead. */
     private void startDownload(String url, String userAgent, String contentDisposition,
                                String mimeType, long contentLength) {
         if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        if (isExportUrl(url)) {
+            Toast.makeText(this, R.string.diag_export_seen, Toast.LENGTH_SHORT).show();
+            String name = URLUtil.guessFileName(url, contentDisposition, mimeType);
+            String lower = name.toLowerCase();
+            if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")
+                    && !lower.endsWith(".csv")) {
+                name = "hub_solar_export.xlsx";
+            }
+            exportSaveName = name;
+            inject(fetchExportJS(url, name));
+            showExportOverlay();
+            return;
+        }
         // Blob / navigation exports are already handled natively - skip DownloadManager.
         if (System.currentTimeMillis() - lastNativeExportAt < 1500L) return;
         try {
@@ -833,6 +847,14 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private boolean isExportUrl(String url) {
+        if (url == null) return false;
+        String l = url.toLowerCase();
+        return l.contains("export") || l.contains("download") || l.contains("excel")
+                || l.contains("xlsx") || l.contains("csv") || l.contains("generate")
+                || l.endsWith(".xlsx") || l.endsWith(".xls") || l.endsWith(".csv");
     }
 
     @Override
@@ -1141,6 +1163,7 @@ public class MainActivity extends Activity {
                 String safe = (name == null || name.trim().isEmpty())
                         ? "hub_solar_export.xlsx" : name.trim();
                 runOnUiThread(() -> {
+                    Toast.makeText(MainActivity.this, R.string.diag_blob_seen, Toast.LENGTH_SHORT).show();
                     launchSaveAs(safe, bytes);
                     // Keep dim + donut visible until the Save As dialog covers the screen.
                     exportProgressHandler.postDelayed(MainActivity.this::hideExportOverlay, 150L);
