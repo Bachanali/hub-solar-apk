@@ -56,7 +56,6 @@ public class MainActivity extends Activity {
     private static final int MAX_AUTO_RETRIES = 1;
     private static final String PREFS_NAME = "hubsolar_session";
     private static final String PREF_COOKIES = "cookies";
-    private static final String KEY_SEEN_UPDATE = "seen_update";
     private static final String UPDATE_URL =
             "https://api.github.com/repos/Bachanali/hub-solar-apk/contents/version.json";
 
@@ -82,7 +81,6 @@ public class MainActivity extends Activity {
 
     private long updateDownloadId = -1L;
     private Uri updateDownloadedUri;
-    private String pendingUpdateVersion;
     private AlertDialog updateDialog;
     private ProgressBar updateBar;
     private TextView updateStatusText;
@@ -113,9 +111,6 @@ public class MainActivity extends Activity {
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
                             updateDownloadedUri = dm.getUriForDownloadedFile(updateDownloadId);
                             updateDownloadId = -1L;
-                            if (pendingUpdateVersion != null) {
-                                prefs.edit().putString(KEY_SEEN_UPDATE, pendingUpdateVersion).apply();
-                            }
                             updateBar.setProgress(100);
                             updateStatusText.setText(R.string.update_status_done);
                             updateDownloadBtn.setVisibility(View.GONE);
@@ -465,7 +460,7 @@ public class MainActivity extends Activity {
                 final String name = json.optString("versionName", "");
                 final String notes = json.optString("notes", "");
                 final String apk = json.optString("apkUrl", "");
-                if (apk.isEmpty() || name.equals(prefs.getString(KEY_SEEN_UPDATE, ""))) return;
+                if (apk.isEmpty()) return;
                 runOnUiThread(() -> showUpdateDialog(name, notes, apk));
             } catch (Exception ignored) {
                 // offline / GitHub unreachable: fail silently
@@ -488,7 +483,6 @@ public class MainActivity extends Activity {
         updateInstallBtn = view.findViewById(R.id.update_install);
         updateDownloadId = -1L;
         updateDownloadedUri = null;
-        pendingUpdateVersion = versionName;
         updateBar.setProgress(0);
         updateStatusText.setText(R.string.update_status_ready);
         updateDownloadBtn.setEnabled(true);
