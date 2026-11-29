@@ -81,6 +81,7 @@ public class MainActivity extends Activity {
 
     private long updateDownloadId = -1L;
     private Uri updateDownloadedUri;
+    private String pendingUpdateVersion;
     private AlertDialog updateDialog;
     private ProgressBar updateBar;
     private TextView updateStatusText;
@@ -111,6 +112,9 @@ public class MainActivity extends Activity {
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
                             updateDownloadedUri = dm.getUriForDownloadedFile(updateDownloadId);
                             updateDownloadId = -1L;
+                            if (pendingUpdateVersion != null) {
+                                prefs.edit().putString(KEY_SEEN_UPDATE, pendingUpdateVersion).apply();
+                            }
                             updateBar.setProgress(100);
                             updateStatusText.setText(R.string.update_status_done);
                             updateDownloadBtn.setVisibility(View.GONE);
@@ -473,6 +477,7 @@ public class MainActivity extends Activity {
         updateInstallBtn = view.findViewById(R.id.update_install);
         updateDownloadId = -1L;
         updateDownloadedUri = null;
+        pendingUpdateVersion = versionName;
         updateBar.setProgress(0);
         updateStatusText.setText(R.string.update_status_ready);
         updateDownloadBtn.setEnabled(true);
@@ -480,7 +485,6 @@ public class MainActivity extends Activity {
         updateInstallBtn.setVisibility(View.GONE);
 
         updateDownloadBtn.setOnClickListener(v -> {
-            prefs.edit().putString(KEY_SEEN_UPDATE, versionName).apply();
             updateDownloadBtn.setEnabled(false);
             updateStatusText.setText(getString(R.string.update_status_downloading, 0));
             startUpdateDownload(apkUrl, versionName);
@@ -489,7 +493,8 @@ public class MainActivity extends Activity {
             if (updateDownloadedUri != null) promptInstall(updateDownloadedUri);
         });
         view.findViewById(R.id.update_later).setOnClickListener(v -> {
-            prefs.edit().putString(KEY_SEEN_UPDATE, versionName).apply();
+            // "Later" only dismisses this popup for the current session.
+            // It must appear again on the next app launch.
             if (updateDialog != null) updateDialog.dismiss();
         });
 
