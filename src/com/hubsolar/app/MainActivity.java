@@ -13,6 +13,7 @@ import android.net.ConnectivityManager;
 import android.net.http.SslError;
 import android.net.Network;
 import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -49,7 +50,9 @@ import org.json.JSONObject;
 public class MainActivity extends Activity {
 
     private static final String TARGET_URL = "https://feroze1888-hub-scada.tail5b9279.ts.net/hubsolardata";
-    private static final long LOAD_TIMEOUT_MS = 20000L;
+    private static final long LOAD_TIMEOUT_MS = 25000L;
+    private static final long AUTO_RETRY_GAP_MS = 1500L;
+    private static final int MAX_AUTO_RETRIES = 1;
     private static final String PREFS_NAME = "hubsolar_session";
     private static final String PREF_COOKIES = "cookies";
     private static final String KEY_SEEN_UPDATE = "seen_update";
@@ -62,12 +65,19 @@ public class MainActivity extends Activity {
     private TextView errorTitle;
     private TextView errorDetail;
     private Button retryButton;
+    private ProgressBar loadingProgress;
+    private TextView loadingStatus;
 
     private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean errorShown;
     private boolean pageLoaded;
+    private boolean retryPending;
+    private int autoRetryCount;
     private long lastBackPress;
+    private long lastAttemptAt = -AUTO_RETRY_GAP_MS;
+    private String currentPageUrl;
+    private ConnectivityManager.NetworkCallback networkCallback;
 
     private long updateDownloadId = -1L;
     private Uri updateDownloadedUri;
@@ -126,7 +136,16 @@ public class MainActivity extends Activity {
 
     private final Runnable timeoutTask = () -> {
         if (!pageLoaded && !errorShown) {
-            showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
+            handleLoadFailure(getString(R.string.error_timeout_detail));
+        }
+    };
+
+    private final Runnable retryTask = () -> {
+        retryPending = false;
+        if (!pageLoaded && !errorShown) {
+            webView.reload();
+            handler.removeCallbacks(timeoutTask);
+            handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
         }
     };
 
@@ -144,6 +163,8 @@ public class MainActivity extends Activity {
         errorTitle = findViewById(R.id.error_title);
         errorDetail = findViewById(R.id.error_detail);
         retryButton = findViewById(R.id.retry_button);
+        loadingProgress = findViewById(R.id.loading_progress);
+        loadingStatus = findViewById(R.id.loading_status);
         retryButton.setOnClickListener(v -> attemptLoad());
 
         configureWebView();
@@ -191,35 +212,51 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                pageLoaded = false;
+                handler.removeCallbacks(timeoutTask);
+                handler.removeCallbacks(retryTask);
                 if (!errorShown) {
+                    currentPageUrl = url;
+                    errorView.setVisibility(View.GONE);
+                    webView.setVisibility(View.VISIBLE);
                     loadingView.setVisibility(View.VISIBLE);
+                    loadingProgress.setVisibility(View.VISIBLE);
+                    loadingStatus.setText(R.string.loading_status);
                 }
+                handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (!errorShown) {
-                    pageLoaded = true;
-                    saveSessionCookie();
-                    handler.removeCallbacks(timeoutTask);
-                    loadingView.setVisibility(View.GONE);
-                    errorView.setVisibility(View.GONE);
-                    webView.setVisibility(View.VISIBLE);
-                }
+                if (errorShown) return;
+                if (url == null || !url.equals(currentPageUrl)) return;
+                pageLoaded = true;
+                retryPending = false;
+                handler.removeCallbacks(timeoutTask);
+                handler.removeCallbacks(retryTask);
+                saveSessionCookie();
+                loadingView.setVisibility(View.GONE);
+                loadingProgress.setVisibility(View.GONE);
+                errorView.setVisibility(View.GONE);
+                webView.setVisibility(View.VISIBLE);
             }
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (request.isForMainFrame()) {
-                    showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
-                }
+                if (!request.isForMainFrame()) return;
+                CharSequence description = error.getDescription();
+                handleLoadFailure(description != null && description.length() > 0
+                        ? describeError(error.getErrorCode(), description.toString())
+                        : describeError(error.getErrorCode(), getString(R.string.error_generic_detail)));
             }
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                             WebResourceResponse response) {
-                if (request.isForMainFrame() && response.getStatusCode() >= 500) {
-                    showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
+                if (!request.isForMainFrame()) return;
+                int status = response.getStatusCode();
+                if (status >= 400) {
+                    handleLoadFailure(getString(R.string.error_http_detail, status));
                 }
             }
 
@@ -279,13 +316,44 @@ public class MainActivity extends Activity {
         return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
     }
 
+    private String describeError(int code, String fallback) {
+        switch (code) {
+            case WebViewClient.ERROR_HOST_LOOKUP:
+            case WebViewClient.ERROR_CONNECT:
+            case WebViewClient.ERROR_IO:
+            case WebViewClient.ERROR_TIMEOUT:
+            case WebViewClient.ERROR_TOO_MANY_REQUESTS:
+            case WebViewClient.ERROR_PROXY_AUTHENTICATION:
+            case WebViewClient.ERROR_REDIRECT_LOOP:
+                return getString(R.string.error_server_detail);
+            case WebViewClient.ERROR_FAILED_SSL_HANDSHAKE:
+            case WebViewClient.ERROR_AUTHENTICATION:
+            case WebViewClient.ERROR_UNSUPPORTED_AUTH_SCHEME:
+                return getString(R.string.error_secure_detail);
+            default:
+                return fallback;
+        }
+    }
+
+    // ---------------------------------------------------------------- loading
+
     private void attemptLoad() {
+        long now = SystemClock.elapsedRealtime();
+        if (now - lastAttemptAt < AUTO_RETRY_GAP_MS) return;
+        lastAttemptAt = now;
+
+        autoRetryCount = 0;
+        retryPending = false;
+        currentPageUrl = null;
+        handler.removeCallbacks(timeoutTask);
+        handler.removeCallbacks(retryTask);
         errorShown = false;
         pageLoaded = false;
-        handler.removeCallbacks(timeoutTask);
         errorView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         loadingView.setVisibility(View.VISIBLE);
+        loadingProgress.setVisibility(View.VISIBLE);
+        loadingStatus.setText(R.string.loading_status);
         restoreSessionCookie();
 
         if (!isOnline()) {
@@ -293,17 +361,35 @@ public class MainActivity extends Activity {
             return;
         }
 
+        webView.stopLoading();
         webView.loadUrl(TARGET_URL);
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
+    }
+
+    private void handleLoadFailure(String reason) {
+        if (errorShown || pageLoaded || retryPending) return;
+        if (autoRetryCount < MAX_AUTO_RETRIES) {
+            autoRetryCount++;
+            retryPending = true;
+            loadingStatus.setText(R.string.loading_retry);
+            handler.removeCallbacks(timeoutTask);
+            handler.postDelayed(retryTask, AUTO_RETRY_GAP_MS);
+            return;
+        }
+        showError(getString(R.string.error_title),
+                reason == null ? getString(R.string.error_generic_detail) : reason);
     }
 
     private void showError(String title, String detail) {
         errorShown = true;
         pageLoaded = false;
+        retryPending = false;
         handler.removeCallbacks(timeoutTask);
+        handler.removeCallbacks(retryTask);
         errorTitle.setText(title);
         errorDetail.setText(detail);
         loadingView.setVisibility(View.GONE);
+        loadingProgress.setVisibility(View.GONE);
         webView.setVisibility(View.GONE);
         errorView.setVisibility(View.VISIBLE);
     }
@@ -442,6 +528,49 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             Toast.makeText(this, R.string.update_failed, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    // ---------------------------------------------------------------- lifecycle
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm == null || networkCallback != null) return;
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(Network network) {
+                runOnUiThread(() -> {
+                    if (errorShown) {
+                        lastAttemptAt = -AUTO_RETRY_GAP_MS;
+                        attemptLoad();
+                    }
+                });
+            }
+        };
+        try {
+            cm.registerNetworkCallback(
+                    new NetworkRequest.Builder()
+                            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                            .build(),
+                    networkCallback);
+        } catch (RuntimeException ignored) {
+            networkCallback = null;
+        }
+    }
+
+    @Override
+    protected void onStop() {
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm != null && networkCallback != null) {
+            try {
+                cm.unregisterNetworkCallback(networkCallback);
+            } catch (RuntimeException ignored) {
+                // not registered
+            }
+        }
+        networkCallback = null;
+        super.onStop();
     }
 
     @Override

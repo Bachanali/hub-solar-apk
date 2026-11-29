@@ -3,10 +3,16 @@
     <string name="app_name">Hub Solar</string>
     <string name="splash_tagline">Solar Monitoring</string>
     <string name="loading_text">Loading Hub Solar…</string>
+    <string name="loading_status">Connecting to server…</string>
+    <string name="loading_retry">Connection lost — retrying…</string>
     <string name="error_title">Couldn\'t load Hub Solar</string>
     <string name="error_no_internet">No internet connection</string>
     <string name="error_internet_detail">Hub Solar needs an internet connection to show your dashboard. Check your Wi-Fi or mobile data, then try again.</string>
     <string name="error_generic_detail">We couldn\'t reach the Hub Solar server. Please check your connection and try again.</string>
+    <string name="error_server_detail">The Hub Solar server did not respond. Check your connection, then tap Retry.</string>
+    <string name="error_timeout_detail">The server is taking too long to respond. Check your connection and tap Retry.</string>
+    <string name="error_http_detail">The Hub Solar server returned an error (HTTP %1$d). Please try again in a moment.</string>
+    <string name="error_hint">Check your connection, then try again.</string>
     <string name="error_secure_detail">The secure connection to Hub Solar could not be verified. Please try again later.</string>
     <string name="retry">Retry</string>
     <string name="exit_hint">Press back again to exit</string>
