@@ -152,6 +152,10 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
+        // Older builds stored session cookies in plain text here. Wipe that legacy
+        // file so no readable copy of the credentials survives the update.
+        getSharedPreferences("hubsolar_session", MODE_PRIVATE).edit().clear().apply();
+
         webView = findViewById(R.id.webview);
         loadingView = findViewById(R.id.loading_view);
         errorView = findViewById(R.id.error_view);
