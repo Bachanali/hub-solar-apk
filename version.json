@@ -1,6 +1,6 @@
 {
-  "versionCode": 4,
-  "versionName": "1.3",
+  "versionCode": 5,
+  "versionName": "1.4",
   "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
-  "notes": "Update popup reappears on next launch after tapping Later"
+  "notes": "v1.4 - test the Later button: popup returns on next launch"
 }
