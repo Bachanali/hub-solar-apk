@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.7",
+  "versionCode": 9,
+  "versionName": "1.8",
   "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
-  "notes": "Update popup returns until the new version is actually installed"
+  "notes": "Install now works: requests install-unknown-apps permission on Android 8+"
 }

@@ -19,7 +19,8 @@
     <string name="update_title">Update available</string>
     <string name="update_download">Download update</string>
     <string name="update_install">Install now</string>
-    <string name="update_failed">Couldn\'t download the update</string>
+    <string name="update_failed">Couldn\'t open the installer</string>
+    <string name="update_allow_install">Allow installation from this app in Settings, then tap Install again</string>
     <string name="update_current_new">Version %1$s → %2$s</string>
     <string name="update_status_ready">Ready to download</string>
     <string name="update_status_downloading">Downloading… %1$d%%</string>
