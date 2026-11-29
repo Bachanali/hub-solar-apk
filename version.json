@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.5",
+  "versionCode": 7,
+  "versionName": "1.6",
   "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
-  "notes": "Update is mandatory - Later button removed, popup cannot be dismissed"
+  "notes": "Mandatory update popup; reliable version check via GitHub API"
 }

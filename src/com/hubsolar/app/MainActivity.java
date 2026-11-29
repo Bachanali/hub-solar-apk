@@ -21,6 +21,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.JsResult;
@@ -57,7 +58,7 @@ public class MainActivity extends Activity {
     private static final String PREF_COOKIES = "cookies";
     private static final String KEY_SEEN_UPDATE = "seen_update";
     private static final String UPDATE_URL =
-            "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/version.json";
+            "https://api.github.com/repos/Bachanali/hub-solar-apk/contents/version.json";
 
     private WebView webView;
     private View loadingView;
@@ -439,6 +440,10 @@ public class MainActivity extends Activity {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
+                // The GitHub contents API is used instead of raw.githubusercontent.com,
+                // whose CDN can serve a stale version.json for several minutes.
+                conn.setRequestProperty("Accept", "application/vnd.github+json");
+                conn.setRequestProperty("User-Agent", "HubSolar-App");
                 if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
                 String body;
                 try (BufferedReader reader = new BufferedReader(
@@ -448,7 +453,13 @@ public class MainActivity extends Activity {
                     while ((line = reader.readLine()) != null) sb.append(line);
                     body = sb.toString();
                 }
-                JSONObject json = new JSONObject(body);
+                JSONObject wrapper = new JSONObject(body);
+                String encoded = wrapper.optString("content", "");
+                if (encoded.isEmpty()) return;
+                String content = new String(
+                        Base64.decode(encoded.replace("\n", "").replace("\r", ""), Base64.DEFAULT),
+                        StandardCharsets.UTF_8);
+                JSONObject json = new JSONObject(content);
                 int remote = json.optInt("versionCode", 0);
                 if (remote <= Version.CODE) return;
                 final String name = json.optString("versionName", "");
