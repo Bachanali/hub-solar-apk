@@ -238,8 +238,14 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                if (errorShown) return;
-                if (url == null || !url.equals(currentPageUrl)) return;
+                // Retry ke dauran WebView ka apna error page kabhi dikhai nahi dena chahiye.
+                if (errorShown || retryPending) return;
+                // Chrome ka khud ka error page (chrome-error://) kabhi user ko na dikhe.
+                if (url == null || url.startsWith("chrome-error:")) {
+                    handleLoadFailure(getString(R.string.error_server_detail));
+                    return;
+                }
+                if (!url.equals(currentPageUrl)) return;
                 pageLoaded = true;
                 retryPending = false;
                 handler.removeCallbacks(timeoutTask);
@@ -252,7 +258,8 @@ public class MainActivity extends Activity {
 
             @Override
             public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                if (!request.isForMainFrame()) return;
+                // Page load ke dauran koi bhi resource fail ho to native error dikhao.
+                if (!request.isForMainFrame() && pageLoaded) return;
                 CharSequence description = error.getDescription();
                 handleLoadFailure(description != null && description.length() > 0
                         ? describeError(error.getErrorCode(), description.toString())
@@ -262,7 +269,7 @@ public class MainActivity extends Activity {
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                             WebResourceResponse response) {
-                if (!request.isForMainFrame()) return;
+                if (!request.isForMainFrame() && pageLoaded) return;
                 int status = response.getStatusCode();
                 if (status >= 400) {
                     handleLoadFailure(getString(R.string.error_http_detail, status));
@@ -277,8 +284,8 @@ public class MainActivity extends Activity {
 
             @Override
             public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                // A crashed WebView renderer must never expose a blank/broken webpage.
-                showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
+                // Renderer crash ho to bhi browser error page nahi — native error screen.
+                showError(getString(R.string.error_title), getString(R.string.error_server_detail));
                 return true;
             }
         });
@@ -401,10 +408,6 @@ public class MainActivity extends Activity {
         retryPending = false;
         handler.removeCallbacks(timeoutTask);
         handler.removeCallbacks(retryTask);
-        if (webView != null) {
-            webView.stopLoading();
-            webView.clearHistory();
-        }
         errorTitle.setText(title);
         errorDetail.setText(detail);
         loadingView.setVisibility(View.GONE);
@@ -575,9 +578,9 @@ public class MainActivity extends Activity {
 
             @Override
             public void onLost(Network network) {
-                // The user must never see a half-broken webpage when connectivity drops.
+                // Internet toot gaya to foran native error — WebView ka error page nahi.
                 runOnUiThread(() -> {
-                    if (!errorShown) {
+                    if (!errorShown && !isOnline()) {
                         showError(getString(R.string.error_no_internet),
                                 getString(R.string.error_internet_detail));
                     }

@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "2.2",
+  "versionCode": 14,
+  "versionName": "2.3",
   "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
-  "notes": "v2.2: all failures (network loss, HTTP, SSL, crash) stay on native error screen"
+  "notes": "v2.3: Hub Energy style native error screen for every failure"
 }
