@@ -5,7 +5,6 @@ import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
-import android.content.SharedPreferences;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
@@ -55,8 +54,6 @@ public class MainActivity extends Activity {
     private static final long LOAD_TIMEOUT_MS = 25000L;
     private static final long AUTO_RETRY_GAP_MS = 1500L;
     private static final int MAX_AUTO_RETRIES = 1;
-    private static final String PREFS_NAME = "hubsolar_session";
-    private static final String PREF_COOKIES = "cookies";
     private static final String UPDATE_URL =
             "https://api.github.com/repos/Bachanali/hub-solar-apk/contents/version.json";
 
@@ -69,7 +66,6 @@ public class MainActivity extends Activity {
     private ProgressBar loadingProgress;
     private TextView loadingStatus;
 
-    private SharedPreferences prefs;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private boolean errorShown;
     private boolean pageLoaded;
@@ -156,8 +152,6 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
-        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-
         webView = findViewById(R.id.webview);
         loadingView = findViewById(R.id.loading_view);
         errorView = findViewById(R.id.error_view);
@@ -176,8 +170,10 @@ public class MainActivity extends Activity {
     private void configureWebView() {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
+        // Only this app's own first-party cookies are needed. Disabling third-party
+        // cookies keeps session credentials from being shared with other sites.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            cookies.setAcceptThirdPartyCookies(webView, true);
+            cookies.setAcceptThirdPartyCookies(webView, false);
         }
 
         WebSettings settings = webView.getSettings();
@@ -191,8 +187,16 @@ public class MainActivity extends Activity {
         settings.setDisplayZoomControls(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
+        settings.setAllowFileAccessFromFileURLs(false);
+        settings.setAllowUniversalAccessFromFileURLs(false);
+        // Never let WebView remember or autofill the login credentials.
+        settings.setSavePassword(false);
+        settings.setSaveFormData(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
+        }
         webView.setHorizontalScrollBarEnabled(false);
         webView.setVerticalScrollBarEnabled(false);
         webView.setLongClickable(false);
@@ -235,7 +239,6 @@ public class MainActivity extends Activity {
                 retryPending = false;
                 handler.removeCallbacks(timeoutTask);
                 handler.removeCallbacks(retryTask);
-                saveSessionCookie();
                 loadingView.setVisibility(View.GONE);
                 loadingProgress.setVisibility(View.GONE);
                 errorView.setVisibility(View.GONE);
@@ -355,7 +358,6 @@ public class MainActivity extends Activity {
         loadingView.setVisibility(View.VISIBLE);
         loadingProgress.setVisibility(View.VISIBLE);
         loadingStatus.setText(R.string.loading_status);
-        restoreSessionCookie();
 
         if (!isOnline()) {
             showError(getString(R.string.error_no_internet), getString(R.string.error_internet_detail));
@@ -393,22 +395,6 @@ public class MainActivity extends Activity {
         loadingProgress.setVisibility(View.GONE);
         webView.setVisibility(View.GONE);
         errorView.setVisibility(View.VISIBLE);
-    }
-
-    private void restoreSessionCookie() {
-        String saved = prefs.getString(PREF_COOKIES, "");
-        if (saved == null || saved.isEmpty()) return;
-        CookieManager cm = CookieManager.getInstance();
-        for (String part : saved.split(";")) {
-            String cookie = part.trim();
-            if (cookie.contains("=")) cm.setCookie(TARGET_URL, cookie);
-        }
-    }
-
-    private void saveSessionCookie() {
-        String cookies = CookieManager.getInstance().getCookie(TARGET_URL);
-        if (cookies == null || cookies.isEmpty()) return;
-        prefs.edit().putString(PREF_COOKIES, cookies).apply();
     }
 
     private boolean isOnline() {
@@ -635,13 +621,11 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
-        saveSessionCookie();
         CookieManager.getInstance().flush();
     }
 
     @Override
     protected void onDestroy() {
-        saveSessionCookie();
         CookieManager.getInstance().flush();
         handler.removeCallbacksAndMessages(null);
         if (updateDialog != null && updateDialog.isShowing()) {
