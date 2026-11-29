@@ -1,6 +1,6 @@
 {
-  "versionCode": 15,
-  "versionName": "2.4",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
-  "notes": "v2.4: reliable APK install after update (grantable content URI + provider)"
+  "versionCode": 16,
+  "versionName": "2.5",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=2.5",
+  "notes": "Latest build"
 }

@@ -90,4 +90,14 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="10dp"
+        android:alpha="0.75"
+        android:text="@string/update_required"
+        android:textColor="@color/solar_muted"
+        android:textSize="12sp"
+        android:gravity="center" />
 </LinearLayout>

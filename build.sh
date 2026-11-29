@@ -6,6 +6,7 @@ cd "$BASE"
 
 PKG_DIR="com/hubsolar/app"
 OUT="HubSolar.apk"
+REPO="Bachanali/hub-solar-apk"
 JAR="$BASE/sdk/android-34/android.jar"
 
 if [ ! -f "$JAR" ]; then
@@ -24,8 +25,8 @@ echo "Version: $VERSION_NAME ($VERSION_CODE)"
 rm -rf build
 mkdir -p build/classes build/gen build/staging build/signed
 
-echo "[1/6] Generating icons..."
-python tools/make_icons.py >/dev/null
+echo "[1/6] Generating icons from the project favicon..."
+python3 tools/make_icons.py
 
 echo "[2/6] Compiling resources..."
 aapt2 compile --dir res -o build/res.zip
@@ -48,12 +49,12 @@ public final class Version {
 }
 EOF
 
-NOTES="${RELEASE_NOTES:-In-app update support with 0-100 percent download progress}"
+NOTES="${RELEASE_NOTES:-Latest build}"
 cat > version.json <<EOF
 {
   "versionCode": $VERSION_CODE,
   "versionName": "$VERSION_NAME",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk",
+  "apkUrl": "https://raw.githubusercontent.com/$REPO/main/$OUT?v=$VERSION_NAME",
   "notes": "$NOTES"
 }
 EOF
@@ -90,5 +91,5 @@ echo
 echo "APK ready:"
 ls -lh "$BASE/$OUT"
 echo
-aapt2 dump badging "$BASE/$OUT" | head -14
+aapt2 dump badging "$BASE/$OUT" | head -18
 echo "FINAL: $BASE/$OUT"

@@ -1,19 +1,22 @@
 package com.hubsolar.app;
 
+import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.database.Cursor;
 import android.graphics.Bitmap;
 import android.net.ConnectivityManager;
-import android.net.http.SslError;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.NetworkRequest;
 import android.net.Uri;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Environment;
@@ -24,14 +27,17 @@ import android.provider.Settings;
 import android.util.Base64;
 import android.view.View;
 import android.view.WindowManager;
+import android.view.animation.AlphaAnimation;
+import android.view.animation.Animation;
+import android.webkit.CookieManager;
+import android.webkit.JsPromptResult;
 import android.webkit.JsResult;
 import android.webkit.SslErrorHandler;
+import android.webkit.URLUtil;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
-import android.webkit.CookieManager;
-import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -42,52 +48,247 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 
 import org.json.JSONObject;
 
+/**
+ * Hub Solar - locked-down (kiosk) shell around the Hub Solar web dashboard.
+ *
+ * - No address bar / browser chrome: full screen, native splash, loading and error screens.
+ * - The session cookie is kept by the WebView and additionally backed up to prefs.
+ * - Username + password are saved on the first sign-in and re-submitted automatically if the
+ *   session is ever missing or expired. An explicit Logout forgets them.
+ * - Mobile layout + pinch zoom, and only this project's host can be navigated to.
+ * - Mandatory self-update via version.json on GitHub (no "Later" option).
+ */
 public class MainActivity extends Activity {
 
     private static final String TARGET_URL = "https://feroze1888-hub-scada.tail5b9279.ts.net/hubsolardata";
+    private static final String ALLOWED_HOST = "feroze1888-hub-scada.tail5b9279.ts.net";
     private static final long LOAD_TIMEOUT_MS = 25000L;
     private static final long AUTO_RETRY_GAP_MS = 1500L;
-    private static final int MAX_AUTO_RETRIES = 1;
+
+    private static final String PREFS = "hubsolar_session";
+    private static final String KEY_USERNAME = "username";
+    private static final String KEY_PASSWORD = "password";
+    private static final String KEY_LAST_AUTO = "last_auto_login";
+    private static final String KEY_COOKIES = "cookies";
+
+    private static final int MAX_AUTO_LOGIN = 3;
+    private static final long AUTO_LOGIN_GAP_MS = 15000L;
+    private static final int REQ_STORAGE = 41;
+    private static final int REQ_SAVE_DOC = 44;
+    private static final int REQ_INSTALL_PERMISSION = 45;
+
     private static final String UPDATE_URL =
-            "https://api.github.com/repos/Bachanali/hub-solar-apk/contents/version.json";
+            "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/version.json";
+
+    private static final String MOBILE_USER_AGENT =
+            "Mozilla/5.0 (Linux; Android 13; Mobile) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36";
+
+    /**
+     * Runs on every page: keeps the site's mobile viewport (device-width) while allowing
+     * pinch zoom, remembers credentials typed on the sign-in page, and auto-signs in later.
+     */
+    private static final String PAGE_JS = """
+            (function () {
+              try {
+                var c = 'width=device-width, initial-scale=1, minimum-scale=0.2, maximum-scale=6';
+                function viewport() {
+                  var m = null;
+                  try { m = document.querySelector('meta[name="viewport"]'); } catch (e) {}
+                  if (!m && document.head) {
+                    m = document.createElement('meta');
+                    m.setAttribute('name', 'viewport');
+                    document.head.appendChild(m);
+                  }
+                  if (m && m.getAttribute('content') !== c) m.setAttribute('content', c);
+                }
+                if (document.readyState === 'loading') {
+                  document.addEventListener('DOMContentLoaded', viewport, { once: true });
+                } else {
+                  viewport();
+                }
+                setTimeout(viewport, 250);
+
+                if (typeof window.HubAppNative === 'undefined') return;
+
+                // An explicit Logout means "forget me" on the next launch too.
+                function hookLogout() {
+                  var nodes = document.querySelectorAll(
+                      'a.logout-link, button.logout-link, a[href*="logout"], button[href*="logout"]');
+                  for (var i = 0; i < nodes.length; i++) {
+                    var b = nodes[i];
+                    if (b.__hubLogoutHooked) continue;
+                    b.__hubLogoutHooked = 1;
+                    b.addEventListener('click', function () {
+                      try { window.HubAppNative.userLogout(); } catch (e) {}
+                    }, true);
+                  }
+                }
+                hookLogout();
+                setTimeout(hookLogout, 400);
+
+                // Sign-in page only.
+                var u = document.getElementById('username');
+                var p = document.getElementById('password');
+                if (!u || !p) return;
+                var form = u.form || p.form || document.querySelector('form');
+                if (!form) return;
+
+                if (!form.__hubSaveHooked) {
+                  form.__hubSaveHooked = 1;
+                  form.addEventListener('submit', function () {
+                    try {
+                      if (u.value && p.value) window.HubAppNative.saveCredentials(u.value, p.value);
+                    } catch (e) {}
+                  }, true);
+                }
+
+                if (location.pathname.indexOf('/login') < 0) return;
+                if (u.value || p.value) return;
+                if (!window.HubAppNative.allowAutoLogin()) return;
+                var su = window.HubAppNative.getSavedUsername();
+                var sp = window.HubAppNative.getSavedPassword();
+                if (!su || !sp) return;
+                u.value = su;
+                p.value = sp;
+                window.HubAppNative.markAutoLogin();
+                if (form.requestSubmit) form.requestSubmit(); else form.submit();
+              } catch (e) {}
+            })();
+            """;
+
+    /**
+     * Catch exports generated as Blob + <a download> and hand them to the native side,
+     * so no browser "Save as" UI is ever shown.
+     */
+    private static final String EXPORT_HOOK_JS = """
+            (function () {
+              try {
+                if (typeof window.HubAppNative === 'undefined') return;
+                if (window.__hubExportHook) return;
+                window.__hubExportHook = 1;
+                var origCreate = URL.createObjectURL;
+                var origClick = HTMLAnchorElement.prototype.click;
+                var origDispatch = EventTarget.prototype.dispatchEvent;
+                var pending = null;
+
+                function send(blob, name) {
+                  try {
+                    var reader = new FileReader();
+                    reader.onload = function () {
+                      try {
+                        var s = String(reader.result || '');
+                        var i = s.indexOf(',');
+                        var b64 = i >= 0 ? s.slice(i + 1) : s;
+                        if (b64) window.HubAppNative.exportBlob(
+                            name || 'hub_solar_export.xlsx', b64);
+                      } catch (e) {}
+                    };
+                    reader.readAsDataURL(blob);
+                  } catch (e) {}
+                }
+
+                URL.createObjectURL = function (blob) {
+                  var url = origCreate.call(URL, blob);
+                  try {
+                    if (blob && typeof blob.size === 'number' && blob.size > 0
+                        && blob.size < 60 * 1024 * 1024) {
+                      var t = String(blob.type || '').toLowerCase();
+                      if (t.indexOf('spreadsheet') >= 0 || t.indexOf('excel') >= 0
+                          || t.indexOf('csv') >= 0 || t.indexOf('octet-stream') >= 0 || t === '') {
+                        pending = blob;
+                        var token = blob;
+                        setTimeout(function () {
+                          if (pending === token) {
+                            pending = null;
+                            send(token, 'hub_solar_export.xlsx');
+                          }
+                        }, 700);
+                      }
+                    }
+                  } catch (e) {}
+                  return url;
+                };
+
+                function take(anchor) {
+                  try {
+                    if (pending && anchor && anchor.tagName === 'A' && anchor.href
+                        && String(anchor.href).indexOf('blob:') === 0) {
+                      var blob = pending;
+                      pending = null;
+                      send(blob, anchor.download);
+                    }
+                  } catch (e) {}
+                }
+
+                HTMLAnchorElement.prototype.click = function () {
+                  take(this);
+                  return origClick.apply(this, arguments);
+                };
+                EventTarget.prototype.dispatchEvent = function (ev) {
+                  if (ev && (ev.type === 'click' || ev.type === 'mousedown')) take(this);
+                  return origDispatch.apply(this, arguments);
+                };
+              } catch (e) {}
+            })();
+            """;
 
     private WebView webView;
+    private View splashOverlay;
     private View loadingView;
+    private TextView loadingStatus;
+    private ProgressBar loadingProgress;
     private View errorView;
     private TextView errorTitle;
     private TextView errorDetail;
     private Button retryButton;
-    private ProgressBar loadingProgress;
-    private TextView loadingStatus;
-
-    private final Handler handler = new Handler(Looper.getMainLooper());
-    private boolean errorShown;
-    private boolean pageLoaded;
-    private boolean retryPending;
-    private int autoRetryCount;
-    private long lastBackPress;
-    private long lastAttemptAt = -AUTO_RETRY_GAP_MS;
-    private String currentPageUrl;
-    private ConnectivityManager.NetworkCallback networkCallback;
+    private SharedPreferences prefs;
 
     private long updateDownloadId = -1L;
     private Uri updateDownloadedUri;
+    private Uri pendingInstallUri;
+    private boolean updateCheckRunning;
     private AlertDialog updateDialog;
     private ProgressBar updateBar;
     private TextView updateStatusText;
     private Button updateDownloadBtn;
     private Button updateInstallBtn;
+    private ConnectivityManager.NetworkCallback networkCallback;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private boolean errorShown;
+    private boolean pageLoaded;
+    private long lastBackPress;
+    private long lastAttemptAt = -AUTO_RETRY_GAP_MS;
+    private int autoLoginAttempts;
+
+    private String[] pendingDownload;
+    private String pendingExportName;
+    private byte[] pendingExportBytes;
+    private long lastNativeExportAt;
+    private long lastInterceptedExportAt;
+    private String exportSaveName;
+
+    /** Export in-progress overlay (center donut + percent). */
+    private View exportProgressOverlay;
+    private ProgressBar exportProgressDonut;
+    private TextView exportProgressText;
+    private TextView exportProgressStatus;
+    private boolean exportInProgress;
+    private final Handler exportProgressHandler = new Handler(Looper.getMainLooper());
+    private Runnable exportProgressAnimator;
 
     /** Polls DownloadManager and renders 0-100% inside the update popup. */
     private final Runnable updateProgressTask = new Runnable() {
@@ -111,12 +312,14 @@ public class MainActivity extends Activity {
                         updateBar.setProgress(pct);
                         updateStatusText.setText(getString(R.string.update_status_downloading, pct));
                         if (status == DownloadManager.STATUS_SUCCESSFUL) {
-                            updateDownloadedUri = dm.getUriForDownloadedFile(updateDownloadId);
+                            Uri downloaded = dm.getUriForDownloadedFile(updateDownloadId);
+                            updateDownloadedUri = downloaded;
                             updateDownloadId = -1L;
                             updateBar.setProgress(100);
                             updateStatusText.setText(R.string.update_status_done);
                             updateDownloadBtn.setVisibility(View.GONE);
                             updateInstallBtn.setVisibility(View.VISIBLE);
+                            handler.postDelayed(() -> promptInstall(downloaded), 350L);
                             return;
                         }
                         if (status == DownloadManager.STATUS_FAILED) {
@@ -138,16 +341,7 @@ public class MainActivity extends Activity {
 
     private final Runnable timeoutTask = () -> {
         if (!pageLoaded && !errorShown) {
-            handleLoadFailure(getString(R.string.error_timeout_detail));
-        }
-    };
-
-    private final Runnable retryTask = () -> {
-        retryPending = false;
-        if (!pageLoaded && !errorShown) {
-            webView.reload();
-            handler.removeCallbacks(timeoutTask);
-            handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
+            showError(getString(R.string.error_title), getString(R.string.error_timeout_detail));
         }
     };
 
@@ -157,40 +351,76 @@ public class MainActivity extends Activity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
-        // Older builds stored session cookies in plain text here. Wipe that legacy
-        // file so no readable copy of the credentials survives the update.
-        getSharedPreferences("hubsolar_session", MODE_PRIVATE).edit().clear().apply();
+        prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
 
         webView = findViewById(R.id.webview);
+        splashOverlay = findViewById(R.id.splash_overlay);
+        ((TextView) findViewById(R.id.splash_version)).setText("v" + Version.NAME);
         loadingView = findViewById(R.id.loading_view);
+        loadingStatus = findViewById(R.id.loading_status);
+        loadingProgress = findViewById(R.id.loading_progress);
+
+        exportProgressOverlay = findViewById(R.id.export_progress_overlay);
+        exportProgressDonut = findViewById(R.id.export_progress_donut);
+        exportProgressText = findViewById(R.id.export_progress_text);
+        exportProgressStatus = findViewById(R.id.export_progress_status);
         errorView = findViewById(R.id.error_view);
         errorTitle = findViewById(R.id.error_title);
         errorDetail = findViewById(R.id.error_detail);
         retryButton = findViewById(R.id.retry_button);
-        loadingProgress = findViewById(R.id.loading_progress);
-        loadingStatus = findViewById(R.id.loading_status);
         retryButton.setOnClickListener(v -> attemptLoad());
 
+        applyFullscreen();
+        restoreSessionCookie();
         configureWebView();
         attemptLoad();
-        handler.postDelayed(this::checkForUpdate, 1200L);
+        fadeSplash();
+        handler.postDelayed(this::checkForUpdate, 1200L);   // silent background check
     }
 
+    /** Fade the in-activity splash into the branded loading view / dashboard. */
+    private void fadeSplash() {
+        splashOverlay.postDelayed(() -> {
+            if (splashOverlay == null || splashOverlay.getVisibility() == View.GONE) return;
+            AlphaAnimation fade = new AlphaAnimation(1f, 0f);
+            fade.setDuration(320);
+            fade.setFillAfter(true);
+            fade.setAnimationListener(new Animation.AnimationListener() {
+                @Override
+                public void onAnimationStart(Animation animation) { }
+
+                @Override
+                public void onAnimationEnd(Animation animation) {
+                    if (splashOverlay == null) return;
+                    splashOverlay.clearAnimation();
+                    splashOverlay.setVisibility(View.GONE);
+                }
+
+                @Override
+                public void onAnimationRepeat(Animation animation) { }
+            });
+            splashOverlay.startAnimation(fade);
+        }, 1600L);
+        // Safety net: never let a transparent overlay keep swallowing touches.
+        splashOverlay.postDelayed(() -> {
+            if (splashOverlay != null) splashOverlay.setVisibility(View.GONE);
+        }, 2050L);
+    }
+
+    // ---------------------------------------------------------------- web view
+
+    @SuppressLint("SetJavaScriptEnabled")
     private void configureWebView() {
         CookieManager cookies = CookieManager.getInstance();
         cookies.setAcceptCookie(true);
-        // Only this app's own first-party cookies are needed. Disabling third-party
-        // cookies keeps session credentials from being shared with other sites.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            cookies.setAcceptThirdPartyCookies(webView, false);
-        }
+        cookies.setAcceptThirdPartyCookies(webView, true);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(false);
-        settings.setUseWideViewPort(false);
+        settings.setUseWideViewPort(true);
         settings.setSupportZoom(true);
         settings.setBuiltInZoomControls(true);
         settings.setDisplayZoomControls(false);
@@ -201,82 +431,83 @@ public class MainActivity extends Activity {
         // Never let WebView remember or autofill the login credentials.
         settings.setSavePassword(false);
         settings.setSaveFormData(false);
+        settings.setGeolocationEnabled(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setUserAgentString(MOBILE_USER_AGENT);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
+        webView.setHorizontalScrollBarEnabled(false);
+        webView.setVerticalScrollBarEnabled(false);
+        webView.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        webView.setLongClickable(true);
+        webView.setOnLongClickListener(v -> true);   // no browser context menu
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             webView.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
         }
-        webView.setHorizontalScrollBarEnabled(false);
-        webView.setVerticalScrollBarEnabled(false);
-        webView.setLongClickable(false);
-        webView.setOnLongClickListener(v -> true);
         WebView.setWebContentsDebuggingEnabled(false);
+        webView.addJavascriptInterface(new HubBridge(), "HubAppNative");
 
         webView.setWebViewClient(new WebViewClient() {
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return !isWebUrl(request.getUrl());
+                Uri uri = request.getUrl();
+                if (uri != null && isExportRequest(uri)) {
+                    handleExportNavigation(uri);
+                    return true;
+                }
+                return !allowNavigation(uri);
             }
 
             @Override
+            @SuppressWarnings("deprecation")
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
                 Uri uri = Uri.parse(url);
-                return !isWebUrl(uri);
+                if (isExportRequest(uri)) {
+                    handleExportNavigation(uri);
+                    return true;
+                }
+                return !allowNavigation(uri);
             }
 
             @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 pageLoaded = false;
                 handler.removeCallbacks(timeoutTask);
-                handler.removeCallbacks(retryTask);
-                if (!errorShown) {
-                    currentPageUrl = url;
-                    errorView.setVisibility(View.GONE);
-                    webView.setVisibility(View.VISIBLE);
-                    loadingView.setVisibility(View.VISIBLE);
-                    loadingProgress.setVisibility(View.VISIBLE);
-                    loadingStatus.setText(R.string.loading_status);
-                }
+                if (!errorShown) showLoading();
+                inject(PAGE_JS);
                 handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
             }
 
             @Override
             public void onPageFinished(WebView view, String url) {
-                // Retry ke dauran WebView ka apna error page kabhi dikhai nahi dena chahiye.
-                if (errorShown || retryPending) return;
-                // Chrome ka khud ka error page (chrome-error://) kabhi user ko na dikhe.
-                if (url == null || url.startsWith("chrome-error:")) {
-                    handleLoadFailure(getString(R.string.error_server_detail));
-                    return;
-                }
-                if (!url.equals(currentPageUrl)) return;
+                if (errorShown) return;
                 pageLoaded = true;
-                retryPending = false;
                 handler.removeCallbacks(timeoutTask);
-                handler.removeCallbacks(retryTask);
-                loadingView.setVisibility(View.GONE);
-                loadingProgress.setVisibility(View.GONE);
+                hideLoading(true);
                 errorView.setVisibility(View.GONE);
                 webView.setVisibility(View.VISIBLE);
+                inject(PAGE_JS);
+                inject(EXPORT_HOOK_JS);
+                handler.postDelayed(() -> inject(EXPORT_HOOK_JS), 400L);
+                saveSessionCookie();
             }
 
             @Override
-            public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-                // Page load ke dauran koi bhi resource fail ho to native error dikhao.
-                if (!request.isForMainFrame() && pageLoaded) return;
-                CharSequence description = error.getDescription();
-                handleLoadFailure(description != null && description.length() > 0
-                        ? describeError(error.getErrorCode(), description.toString())
-                        : describeError(error.getErrorCode(), getString(R.string.error_generic_detail)));
+            public void onReceivedError(WebView view, WebResourceRequest request,
+                                        WebResourceError error) {
+                if (!request.isForMainFrame()) return;
+                showError(getString(R.string.error_title), describeError(error.getErrorCode()));
             }
 
             @Override
             public void onReceivedHttpError(WebView view, WebResourceRequest request,
                                             WebResourceResponse response) {
-                if (!request.isForMainFrame() && pageLoaded) return;
+                if (!request.isForMainFrame()) return;
                 int status = response.getStatusCode();
                 if (status >= 400) {
-                    handleLoadFailure(getString(R.string.error_http_detail, status));
+                    showError(getString(R.string.error_title),
+                            getString(R.string.error_http_detail, status));
                 }
             }
 
@@ -284,13 +515,6 @@ public class MainActivity extends Activity {
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 showError(getString(R.string.error_title), getString(R.string.error_secure_detail));
-            }
-
-            @Override
-            public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
-                // Renderer crash ho to bhi browser error page nahi — native error screen.
-                showError(getString(R.string.error_title), getString(R.string.error_server_detail));
-                return true;
             }
         });
 
@@ -300,8 +524,8 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle(R.string.app_name)
                         .setMessage(message)
-                        .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
-                        .setOnCancelListener(dialog -> result.cancel())
+                        .setPositiveButton(android.R.string.ok, (d, w) -> result.confirm())
+                        .setOnCancelListener(d -> result.cancel())
                         .show();
                 return true;
             }
@@ -311,45 +535,199 @@ public class MainActivity extends Activity {
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle(R.string.app_name)
                         .setMessage(message)
-                        .setPositiveButton(android.R.string.ok, (dialog, which) -> result.confirm())
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
-                        .setOnCancelListener(dialog -> result.cancel())
+                        .setPositiveButton(android.R.string.ok, (d, w) -> result.confirm())
+                        .setNegativeButton(android.R.string.cancel, (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel())
                         .show();
                 return true;
             }
 
             @Override
             public boolean onJsPrompt(WebView view, String url, String message, String defaultValue,
-                                      android.webkit.JsPromptResult result) {
-                final EditText input = new EditText(MainActivity.this);
+                                      JsPromptResult result) {
+                EditText input = new EditText(MainActivity.this);
                 input.setText(defaultValue);
                 new AlertDialog.Builder(MainActivity.this)
                         .setTitle(R.string.app_name)
                         .setMessage(message)
                         .setView(input)
                         .setPositiveButton(android.R.string.ok,
-                                (dialog, which) -> result.confirm(input.getText().toString()))
-                        .setNegativeButton(android.R.string.cancel, (dialog, which) -> result.cancel())
-                        .setOnCancelListener(dialog -> result.cancel())
+                                (d, w) -> result.confirm(input.getText().toString()))
+                        .setNegativeButton(android.R.string.cancel, (d, w) -> result.cancel())
+                        .setOnCancelListener(d -> result.cancel())
                         .show();
                 return true;
             }
         });
+
+        webView.setDownloadListener(this::startDownload);
     }
 
-    private static boolean isWebUrl(Uri uri) {
+    /** Kiosk rule: only this project's host may be opened, and only inside this WebView. */
+    private boolean allowNavigation(Uri uri) {
         if (uri == null) return false;
         String scheme = uri.getScheme();
-        return "http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme);
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) {
+            Toast.makeText(this, R.string.blocked_link, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        String host = uri.getHost();
+        if (host == null || !ALLOWED_HOST.equalsIgnoreCase(host)) {
+            Toast.makeText(this, R.string.blocked_link, Toast.LENGTH_SHORT).show();
+            return false;
+        }
+        return true;
     }
 
-    private String describeError(int code, String fallback) {
+    /** The dashboard opens exports as a navigation (e.g. /reports/export). Capture it here
+     *  and fetch from inside the WebView (JS fetch) so Tailscale / VPN session cookies work. */
+    private void handleExportNavigation(Uri uri) {
+        String url = uri.toString();
+        long now = System.currentTimeMillis();
+        if (now - lastInterceptedExportAt < 1500L) return;
+        lastInterceptedExportAt = now;
+        String name = URLUtil.guessFileName(url, null, null);
+        String lower = name.toLowerCase();
+        if (!lower.endsWith(".xlsx") && !lower.endsWith(".xls")
+                && !lower.endsWith(".csv")) {
+            name = "hub_solar_export.xlsx";
+        }
+        exportSaveName = name;
+        inject(fetchExportJS(url, name));
+        showExportOverlay();
+    }
+
+    /** JS that runs inside the WebView where session cookies and Tailscale VPN work perfectly. */
+    private static String fetchExportJS(String url, String name) {
+        String safeUrl = url.replace("\\", "\\\\").replace("'", "\\'");
+        String safeName = name.replace("\\", "\\\\").replace("'", "\\'");
+        return "" +
+                "(function () {" +
+                "  try {" +
+                "    var u = '" + safeUrl + "';" +
+                "    fetch(u, { credentials: 'include', redirect: 'follow' })" +
+                "      .then(function (r) {" +
+                "        if (!r.ok) throw new Error('HTTP ' + r.status);" +
+                "        return r.blob();" +
+                "      })" +
+                "      .then(function (blob) {" +
+                "        var reader = new FileReader();" +
+                "        reader.onload = function () {" +
+                "          try {" +
+                "            var s = String(reader.result || '');" +
+                "            var i = s.indexOf(',');" +
+                "            var b64 = i >= 0 ? s.slice(i + 1) : s;" +
+                "            if (b64) window.HubAppNative.exportBlob('" + safeName + "', b64);" +
+                "          } catch (e) {}" +
+                "        };" +
+                "        reader.readAsDataURL(blob);" +
+                "      })" +
+                "      .catch(function (e) {});" +
+                "  } catch (e) {}" +
+                "})();";
+    }
+
+    private static boolean isExportRequest(Uri uri) {
+        String path = uri.getPath();
+        if (path == null) return false;
+        String p = path.toLowerCase();
+        return p.contains("export") || p.contains("download") || p.contains("excel")
+                || p.contains("xlsx") || p.contains("csv") || p.contains("generate")
+                || p.endsWith(".xlsx") || p.endsWith(".xls") || p.endsWith(".csv");
+    }
+
+    /** Show the center donut overlay and block taps on the browser until export finishes. */
+    private void showExportOverlay() {
+        if (exportInProgress) return;
+        exportInProgress = true;
+        if (exportProgressOverlay != null) exportProgressOverlay.setVisibility(View.VISIBLE);
+        exportProgressDonut.setProgress(0);
+        exportProgressText.setText("0%");
+        exportProgressStatus.setText("Exporting…");
+        startExportProgressAnimation();
+        // Safety net: never leave the overlay stuck if the fetch silently fails.
+        exportProgressHandler.postDelayed(() -> {
+            if (exportInProgress) hideExportOverlay();
+        }, 45000L);
+    }
+
+    /** Hide the overlay and re-enable the browser. */
+    private void hideExportOverlay() {
+        if (!exportInProgress) return;
+        exportInProgress = false;
+        exportProgressHandler.removeCallbacks(exportProgressAnimator);
+        if (exportProgressDonut != null) exportProgressDonut.setProgress(100);
+        if (exportProgressText != null) exportProgressText.setText("100%");
+        if (exportProgressOverlay != null) exportProgressOverlay.setVisibility(View.GONE);
+    }
+
+    /** Animate the donut 0→90% while the WebView fetch runs in the background. */
+    private void startExportProgressAnimation() {
+        exportProgressHandler.removeCallbacks(exportProgressAnimator);
+        final int[] p = {0};
+        exportProgressAnimator = new Runnable() {
+            @Override
+            public void run() {
+                if (!exportInProgress) return;
+                if (p[0] < 90) {
+                    p[0] += (p[0] < 40 ? 8 : 5);
+                    if (p[0] > 90) p[0] = 90;
+                    exportProgressDonut.setProgress(p[0]);
+                    exportProgressText.setText(p[0] + "%");
+                    exportProgressHandler.postDelayed(this, 260L);
+                } else {
+                    // Hold near-complete until the real fetch finishes.
+                    exportProgressHandler.postDelayed(this, 600L);
+                }
+            }
+        };
+        exportProgressHandler.post(exportProgressAnimator);
+    }
+
+    private void inject(String js) {
+        if (webView != null) webView.evaluateJavascript(js, null);
+    }
+
+    private void showLoading() {
+        loadingView.clearAnimation();
+        loadingView.setVisibility(View.VISIBLE);
+        loadingStatus.setText(R.string.loading_status);
+        loadingProgress.setVisibility(View.VISIBLE);
+    }
+
+    private void hideLoading(boolean animated) {
+        loadingProgress.setVisibility(View.GONE);
+        if (!animated || loadingView.getVisibility() == View.GONE) {
+            loadingView.clearAnimation();
+            loadingView.setVisibility(View.GONE);
+            return;
+        }
+        AlphaAnimation fade = new AlphaAnimation(1f, 0f);
+        fade.setDuration(260);
+        fade.setFillAfter(true);
+        fade.setAnimationListener(new Animation.AnimationListener() {
+            @Override
+            public void onAnimationStart(Animation animation) { }
+
+            @Override
+            public void onAnimationEnd(Animation animation) {
+                loadingView.clearAnimation();
+                loadingView.setVisibility(View.GONE);
+            }
+
+            @Override
+            public void onAnimationRepeat(Animation animation) { }
+        });
+        loadingView.startAnimation(fade);
+    }
+
+    private String describeError(int code) {
         switch (code) {
             case WebViewClient.ERROR_HOST_LOOKUP:
             case WebViewClient.ERROR_CONNECT:
-            case WebViewClient.ERROR_IO:
             case WebViewClient.ERROR_TIMEOUT:
             case WebViewClient.ERROR_TOO_MANY_REQUESTS:
+            case WebViewClient.ERROR_IO:
             case WebViewClient.ERROR_PROXY_AUTHENTICATION:
             case WebViewClient.ERROR_REDIRECT_LOOP:
                 return getString(R.string.error_server_detail);
@@ -358,29 +736,25 @@ public class MainActivity extends Activity {
             case WebViewClient.ERROR_UNSUPPORTED_AUTH_SCHEME:
                 return getString(R.string.error_secure_detail);
             default:
-                return fallback;
+                return getString(R.string.error_generic_detail);
         }
     }
 
-    // ---------------------------------------------------------------- loading
+    // ---------------------------------------------------------------- loading / session
 
     private void attemptLoad() {
         long now = SystemClock.elapsedRealtime();
         if (now - lastAttemptAt < AUTO_RETRY_GAP_MS) return;
         lastAttemptAt = now;
 
-        autoRetryCount = 0;
-        retryPending = false;
-        currentPageUrl = null;
-        handler.removeCallbacks(timeoutTask);
-        handler.removeCallbacks(retryTask);
+        boolean wasError = errorShown;
         errorShown = false;
         pageLoaded = false;
+        handler.removeCallbacks(timeoutTask);
         errorView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
-        loadingView.setVisibility(View.VISIBLE);
-        loadingProgress.setVisibility(View.VISIBLE);
-        loadingStatus.setText(R.string.loading_status);
+        showLoading();
+        if (wasError) loadingStatus.setText(R.string.loading_retry);
 
         if (!isOnline()) {
             showError(getString(R.string.error_no_internet), getString(R.string.error_internet_detail));
@@ -392,37 +766,38 @@ public class MainActivity extends Activity {
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
     }
 
-    private void handleLoadFailure(String reason) {
-        if (errorShown || pageLoaded || retryPending) return;
-        if (autoRetryCount < MAX_AUTO_RETRIES) {
-            autoRetryCount++;
-            retryPending = true;
-            loadingStatus.setText(R.string.loading_retry);
-            handler.removeCallbacks(timeoutTask);
-            handler.postDelayed(retryTask, AUTO_RETRY_GAP_MS);
-            return;
-        }
-        showError(getString(R.string.error_title),
-                reason == null ? getString(R.string.error_generic_detail) : reason);
-    }
-
     private void showError(String title, String detail) {
         errorShown = true;
         pageLoaded = false;
-        retryPending = false;
         handler.removeCallbacks(timeoutTask);
-        handler.removeCallbacks(retryTask);
+        hideLoading(false);
+        webView.setVisibility(View.GONE);
         errorTitle.setText(title);
         errorDetail.setText(detail);
-        loadingView.setVisibility(View.GONE);
-        loadingProgress.setVisibility(View.GONE);
-        webView.setVisibility(View.GONE);
         errorView.setVisibility(View.VISIBLE);
     }
 
+    /** Backup of the session cookie, restored once at cold start. */
+    private void saveSessionCookie() {
+        String cookies = CookieManager.getInstance().getCookie(TARGET_URL);
+        if (cookies != null && !cookies.isEmpty()) {
+            prefs.edit().putString(KEY_COOKIES, cookies).apply();
+        }
+    }
+
+    private void restoreSessionCookie() {
+        String saved = prefs.getString(KEY_COOKIES, "");
+        if (saved == null || saved.isEmpty()) return;
+        CookieManager cm = CookieManager.getInstance();
+        for (String part : saved.split(";")) {
+            String cookie = part.trim();
+            if (cookie.contains("=")) cm.setCookie(TARGET_URL, cookie);
+        }
+        cm.flush();
+    }
+
     private boolean isOnline() {
-        ConnectivityManager cm =
-                (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
         if (cm == null) return false;
         Network network = cm.getActiveNetwork();
         if (network == null) return false;
@@ -434,10 +809,135 @@ public class MainActivity extends Activity {
                 || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN);
     }
 
+    // ---------------------------------------------------------------- downloads
+
+    /** Regular WebView downloads go through DownloadManager. Exports are handled separately
+     *  by the JS export hook and handleExportNavigation, so they are skipped here. */
+    private void startDownload(String url, String userAgent, String contentDisposition,
+                               String mimeType, long contentLength) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        // Blob / navigation exports are already handled natively - skip DownloadManager.
+        if (System.currentTimeMillis() - lastNativeExportAt < 1500L) return;
+        try {
+            DownloadManager.Request req = new DownloadManager.Request(Uri.parse(url));
+            if (mimeType != null && !mimeType.isEmpty()) req.setMimeType(mimeType);
+            req.addRequestHeader("User-Agent", MOBILE_USER_AGENT);
+            String cookieHeader = CookieManager.getInstance().getCookie(url);
+            if (cookieHeader != null) req.addRequestHeader("Cookie", cookieHeader);
+            req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+                    URLUtil.guessFileName(url, contentDisposition, mimeType));
+            DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+            if (dm != null) dm.enqueue(req);
+            Toast.makeText(this, R.string.download_started, Toast.LENGTH_SHORT).show();
+        } catch (Exception e) {
+            Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_INSTALL_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED
+                    && pendingInstallUri != null) {
+                installApk(pendingInstallUri);
+            }
+            return;
+        }
+        if (requestCode != REQ_STORAGE) return;
+        String[] job = pendingDownload;
+        pendingDownload = null;
+        if (job == null) return;
+        if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+            // Re-enqueue if needed
+        } else {
+            Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    // ---------------------------------------------------------------- native export
+
+    /** Android's built-in Save As (system document picker), same as Hub Cargolift. */
+    private void launchSaveAs(String name, byte[] bytes) {
+        if (isFinishing() || isDestroyed()) return;
+        Toast.makeText(this, R.string.diag_save_open, Toast.LENGTH_SHORT).show();
+        pendingExportName = name;
+        pendingExportBytes = bytes;
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType(mimeFor(name));
+        intent.putExtra(Intent.EXTRA_TITLE, name);
+        intent.addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+                | Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+        try {
+            startActivityForResult(intent, REQ_SAVE_DOC);
+        } catch (Exception e) {
+            pendingExportName = null;
+            pendingExportBytes = null;
+            Toast.makeText(this, R.string.export_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SAVE_DOC) {
+            byte[] bytes = pendingExportBytes;
+            String name = pendingExportName;
+            pendingExportBytes = null;
+            pendingExportName = null;
+            if (resultCode != RESULT_OK || data == null || data.getData() == null || bytes == null) return;
+            saveToUri(data.getData(), name, bytes);
+            return;
+        }
+        if (requestCode == REQ_INSTALL_PERMISSION) {
+            if (pendingInstallUri != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                    && getPackageManager().canRequestPackageInstalls()) {
+                installApk(pendingInstallUri);
+            }
+        }
+    }
+
+    private void saveToUri(Uri uri, String name, byte[] bytes) {
+        new Thread(() -> {
+            boolean ok = false;
+            try (OutputStream os = getContentResolver().openOutputStream(uri)) {
+                if (os != null) {
+                    os.write(bytes);
+                    os.flush();
+                    ok = true;
+                }
+            } catch (Exception ignored) {
+                ok = false;
+            }
+            final boolean saved = ok;
+            final String shown = name == null ? "export" : name;
+            runOnUiThread(() -> Toast.makeText(this,
+                    saved ? getString(R.string.export_saved_system, shown)
+                            : getString(R.string.export_failed),
+                    Toast.LENGTH_LONG).show());
+        }, "hub-export").start();
+    }
+
+    private static String mimeFor(String name) {
+        String n = name.toLowerCase();
+        if (n.endsWith(".xlsx")) {
+            return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+        }
+        if (n.endsWith(".db") || n.endsWith(".sqlite")) return "application/x-sqlite3";
+        return "application/octet-stream";
+    }
+
     // ---------------------------------------------------------------- self update
 
-    /** Silent check against the public GitHub repo; popup appears only for a newer version. */
+    /** Silent check against the public GitHub repo; the update option stays hidden unless
+     *  a newer version actually exists. */
     private void checkForUpdate() {
+        if (updateCheckRunning || (updateDialog != null && updateDialog.isShowing())) return;
+        updateCheckRunning = true;
         new Thread(() -> {
             HttpURLConnection conn = null;
             try {
@@ -445,10 +945,6 @@ public class MainActivity extends Activity {
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setConnectTimeout(8000);
                 conn.setReadTimeout(8000);
-                // The GitHub contents API is used instead of raw.githubusercontent.com,
-                // whose CDN can serve a stale version.json for several minutes.
-                conn.setRequestProperty("Accept", "application/vnd.github+json");
-                conn.setRequestProperty("User-Agent", "HubSolar-App");
                 if (conn.getResponseCode() != HttpURLConnection.HTTP_OK) return;
                 String body;
                 try (BufferedReader reader = new BufferedReader(
@@ -458,13 +954,7 @@ public class MainActivity extends Activity {
                     while ((line = reader.readLine()) != null) sb.append(line);
                     body = sb.toString();
                 }
-                JSONObject wrapper = new JSONObject(body);
-                String encoded = wrapper.optString("content", "");
-                if (encoded.isEmpty()) return;
-                String content = new String(
-                        Base64.decode(encoded.replace("\n", "").replace("\r", ""), Base64.DEFAULT),
-                        StandardCharsets.UTF_8);
-                JSONObject json = new JSONObject(content);
+                JSONObject json = new JSONObject(body);
                 int remote = json.optInt("versionCode", 0);
                 if (remote <= Version.CODE) return;
                 final String name = json.optString("versionName", "");
@@ -476,15 +966,16 @@ public class MainActivity extends Activity {
                 // offline / GitHub unreachable: fail silently
             } finally {
                 if (conn != null) conn.disconnect();
+                updateCheckRunning = false;
             }
-        }, "hubsolar-update-check").start();
+        }, "hub-update-check").start();
     }
 
     private void showUpdateDialog(String versionName, String notes, String apkUrl) {
         if (isFinishing() || isDestroyed()) return;
         View view = getLayoutInflater().inflate(R.layout.dialog_update, null);
         ((TextView) view.findViewById(R.id.update_version)).setText(
-                getString(R.string.update_current_new, "v" + Version.NAME, "v" + versionName));
+                getString(R.string.update_current_new, Version.NAME, versionName));
         ((TextView) view.findViewById(R.id.update_notes)).setText(notes);
 
         updateBar = view.findViewById(R.id.update_progress);
@@ -499,35 +990,33 @@ public class MainActivity extends Activity {
         updateDownloadBtn.setVisibility(View.VISIBLE);
         updateInstallBtn.setVisibility(View.GONE);
 
-        updateDownloadBtn.setOnClickListener(v -> {
-            updateDownloadBtn.setEnabled(false);
-            updateStatusText.setText(getString(R.string.update_status_downloading, 0));
-            startUpdateDownload(apkUrl, versionName);
-        });
+        updateDownloadBtn.setOnClickListener(v -> startUpdateDownload(apkUrl, versionName));
         updateInstallBtn.setOnClickListener(v -> {
             if (updateDownloadedUri != null) promptInstall(updateDownloadedUri);
         });
+
         updateDialog = new AlertDialog.Builder(this).setView(view).create();
-        // Update is mandatory: the popup cannot be dismissed with Back or a tap outside.
-        updateDialog.setCancelable(false);
-        updateDialog.setCanceledOnTouchOutside(false);
+        updateDialog.setCancelable(false);   // mandatory: no Later, no outside dismiss
         updateDialog.setOnDismissListener(d -> {
             handler.removeCallbacks(updateProgressTask);
             updateDialog = null;
         });
         updateDialog.show();
+        // Mandatory update: start the download as soon as the popup appears.
+        startUpdateDownload(apkUrl, versionName);
     }
 
     private void startUpdateDownload(String apkUrl, String versionName) {
+        if (updateDownloadId >= 0L) return;
+        updateDownloadBtn.setEnabled(false);
+        updateStatusText.setText(getString(R.string.update_status_downloading, 0));
         try {
             DownloadManager dm = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
             if (dm == null) return;
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(apkUrl));
             req.setMimeType("application/vnd.android.package-archive");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            // App-specific location: DownloadManager returns a grantable content:// Uri,
-            // which is required by Android 7+ for installing from another app.
-            req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS,
+            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
                     "HubSolar_v" + versionName + ".apk");
             updateDownloadId = dm.enqueue(req);
             handler.removeCallbacks(updateProgressTask);
@@ -538,52 +1027,152 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void promptInstall(Uri uri) {
-        // Android 8+ blocks app-initiated installs until the user allows
-        // "Install unknown apps" for this app in system settings.
+    /** Copy the downloaded APK into app-private storage and share it through our FileProvider
+     *  so the installer can always read it (no file:// exposure, no Downloads dependency). */
+    private Uri toInstallUri(Uri downloaded) {
+        if (downloaded == null) return null;
+        try {
+            File dir = new File(getFilesDir(), "updates");
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            File target = new File(dir, "update.apk");
+            try (java.io.InputStream in = getContentResolver().openInputStream(downloaded);
+                 OutputStream out = new java.io.FileOutputStream(target)) {
+                if (in == null) return null;
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+            }
+            return Uri.parse("content://com.hubsolar.app.fileprovider/updates/" + target.getName());
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private void promptInstall(Uri downloaded) {
+        Uri prepared = toInstallUri(downloaded);
+        if (prepared == null) {
+            Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
+            updateStatusText.setText(R.string.update_status_failed);
+            return;
+        }
+        pendingInstallUri = prepared;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && !getPackageManager().canRequestPackageInstalls()) {
-            Toast.makeText(this, R.string.update_allow_install, Toast.LENGTH_LONG).show();
+            // Android 8+: "Install unknown apps" must be allowed for this app.
             try {
                 Intent settings = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:" + getPackageName()));
                 settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                startActivity(settings);
+                startActivityForResult(settings, REQ_INSTALL_PERMISSION);
             } catch (Exception e) {
-                Toast.makeText(this, R.string.update_failed, Toast.LENGTH_SHORT).show();
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES));
+                } catch (Exception ignored) {
+                    Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
+                }
             }
             return;
         }
+        installApk(prepared);
+    }
+
+    private void installApk(Uri prepared) {
         try {
-            Uri installUri = uri;
-            // Android 7+ never allows a file:// Uri to be handed to another app.
-            if ("file".equalsIgnoreCase(uri.getScheme())) {
-                File cached = new File(getCacheDir(), "update.apk");
-                copyFile(new File(uri.getPath()), cached);
-                installUri = Uri.parse("content://com.hubsolar.app.updateprovider/update.apk");
-            }
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(installUri, "application/vnd.android.package-archive");
+            intent.setDataAndType(prepared, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(intent);
         } catch (Exception e) {
-            Toast.makeText(this, R.string.update_failed, Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, R.string.update_failed, Toast.LENGTH_LONG).show();
         }
     }
 
-    private static void copyFile(File from, File to) throws IOException {
-        try (FileInputStream in = new FileInputStream(from);
-             FileOutputStream out = new FileOutputStream(to)) {
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) > 0) {
-                out.write(buf, 0, n);
+    // ---------------------------------------------------------------- native bridge
+
+    /** Exposed to the page as window.HubAppNative (JS thread - no UI work here). */
+    private class HubBridge {
+
+        @android.webkit.JavascriptInterface
+        public String getSavedUsername() {
+            return prefs.getString(KEY_USERNAME, "");
+        }
+
+        @android.webkit.JavascriptInterface
+        public String getSavedPassword() {
+            return prefs.getString(KEY_PASSWORD, "");
+        }
+
+        /** Called on the very first sign-in - remember the credentials once. */
+        @android.webkit.JavascriptInterface
+        public void saveCredentials(String username, String password) {
+            if (username == null || username.isEmpty() || password == null || password.isEmpty()) return;
+            prefs.edit().putString(KEY_USERNAME, username).putString(KEY_PASSWORD, password).apply();
+        }
+
+        @android.webkit.JavascriptInterface
+        public boolean allowAutoLogin() {
+            if (autoLoginAttempts >= MAX_AUTO_LOGIN) return false;
+            long last = prefs.getLong(KEY_LAST_AUTO, 0L);
+            return System.currentTimeMillis() - last >= AUTO_LOGIN_GAP_MS;
+        }
+
+        @android.webkit.JavascriptInterface
+        public void markAutoLogin() {
+            autoLoginAttempts++;
+            prefs.edit().putLong(KEY_LAST_AUTO, System.currentTimeMillis()).apply();
+        }
+
+        /** Export produced by the web app as a Blob: show the native Save As sheet. */
+        @android.webkit.JavascriptInterface
+        public void exportBlob(String name, String base64) {
+            try {
+                if (System.currentTimeMillis() - lastNativeExportAt < 1500L) {
+                    // Debounced duplicate: still clear any stuck overlay.
+                    MainActivity.this.hideExportOverlay();
+                    return;
+                }
+                byte[] bytes = Base64.decode(base64, Base64.DEFAULT);
+                if (bytes.length == 0) {
+                    MainActivity.this.hideExportOverlay();
+                    return;
+                }
+                lastNativeExportAt = System.currentTimeMillis();
+                String safe = (name == null || name.trim().isEmpty())
+                        ? "hub_solar_export.xlsx" : name.trim();
+                runOnUiThread(() -> {
+                    launchSaveAs(safe, bytes);
+                    // Keep dim + donut visible until the Save As dialog covers the screen.
+                    exportProgressHandler.postDelayed(MainActivity.this::hideExportOverlay, 150L);
+                });
+            } catch (Exception ignored) {
+                hideExportOverlay();
             }
-            out.flush();
+        }
+
+        /** The user pressed Logout on purpose: forget the saved sign-in completely. */
+        @android.webkit.JavascriptInterface
+        public void userLogout() {
+            prefs.edit()
+                    .remove(KEY_USERNAME)
+                    .remove(KEY_PASSWORD)
+                    .remove(KEY_LAST_AUTO)
+                    .remove(KEY_COOKIES)
+                    .apply();
+            autoLoginAttempts = 0;
+            CookieManager.getInstance().removeAllCookies(null);
+            CookieManager.getInstance().flush();
         }
     }
 
     // ---------------------------------------------------------------- lifecycle
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Mandatory update: check on every launch / every return to the app.
+        handler.postDelayed(this::checkForUpdate, 500L);
+    }
 
     @Override
     protected void onStart() {
@@ -597,17 +1186,6 @@ public class MainActivity extends Activity {
                     if (errorShown) {
                         lastAttemptAt = -AUTO_RETRY_GAP_MS;
                         attemptLoad();
-                    }
-                });
-            }
-
-            @Override
-            public void onLost(Network network) {
-                // Internet toot gaya to foran native error — WebView ka error page nahi.
-                runOnUiThread(() -> {
-                    if (!errorShown && !isOnline()) {
-                        showError(getString(R.string.error_no_internet),
-                                getString(R.string.error_internet_detail));
                     }
                 });
             }
@@ -638,8 +1216,38 @@ public class MainActivity extends Activity {
     }
 
     @Override
+    protected void onPause() {
+        saveSessionCookie();
+        CookieManager.getInstance().flush();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (updateDialog != null && updateDialog.isShowing()) {
+            try {
+                updateDialog.dismiss();
+            } catch (Exception ignored) {
+                // activity going away
+            }
+        }
+        updateDialog = null;
+        if (webView != null) {
+            webView.destroy();
+            webView = null;
+        }
+        super.onDestroy();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
     public void onBackPressed() {
-        if (!errorShown && webView.canGoBack()) {
+        if (updateDialog != null && updateDialog.isShowing()) {
+            Toast.makeText(this, R.string.update_required, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (!errorShown && webView != null && webView.canGoBack()) {
             webView.goBack();
             return;
         }
@@ -671,26 +1279,5 @@ public class MainActivity extends Activity {
                         | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                         | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
                         | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
-    }
-
-    @Override
-    protected void onPause() {
-        super.onPause();
-        CookieManager.getInstance().flush();
-    }
-
-    @Override
-    protected void onDestroy() {
-        CookieManager.getInstance().flush();
-        handler.removeCallbacksAndMessages(null);
-        if (updateDialog != null && updateDialog.isShowing()) {
-            try {
-                updateDialog.dismiss();
-            } catch (Exception ignored) {
-                // activity going away
-            }
-        }
-        updateDialog = null;
-        super.onDestroy();
     }
 }

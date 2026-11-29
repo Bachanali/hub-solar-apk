@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="solar_navy">#071B33</color>
-    <color name="solar_blue">#123E63</color>
-    <color name="solar_gold">#FFC93C</color>
-    <color name="solar_gold_dark">#E0A925</color>
+    <color name="solar_navy">#06131F</color>
+    <color name="solar_blue">#0C3040</color>
+    <color name="solar_gold">#FFD24A</color>
+    <color name="solar_gold_dark">#E0B63A</color>
     <color name="solar_orange">#FF8A3D</color>
     <color name="solar_white">#FFFFFF</color>
-    <color name="solar_muted">#B9D2E6</color>
+    <color name="solar_muted">#A9C7D1</color>
 </resources>

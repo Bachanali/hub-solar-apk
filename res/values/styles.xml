@@ -4,7 +4,9 @@
         <item name="android:windowBackground">@color/solar_navy</item>
         <item name="android:statusBarColor">@color/solar_navy</item>
         <item name="android:navigationBarColor">@color/solar_navy</item>
+        <item name="android:windowFullscreen">true</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:colorAccent">@color/solar_gold</item>
+        <item name="android:windowActionModeOverlay">true</item>
     </style>
 </resources>
