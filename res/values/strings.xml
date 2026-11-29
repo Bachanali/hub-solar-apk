@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hub Solar</string>
+    <string name="splash_tagline">Solar Monitoring</string>
+    <string name="loading_text">Loading Hub Solar…</string>
+    <string name="error_title">Couldn\'t load Hub Solar</string>
+    <string name="error_no_internet">No internet connection</string>
+    <string name="error_internet_detail">Hub Solar needs an internet connection to show your dashboard. Check your Wi-Fi or mobile data, then try again.</string>
+    <string name="error_generic_detail">We couldn\'t reach the Hub Solar server. Please check your connection and try again.</string>
+    <string name="error_secure_detail">The secure connection to Hub Solar could not be verified. Please try again later.</string>
+    <string name="retry">Retry</string>
+    <string name="exit_hint">Press back again to exit</string>
+    <string name="update_title">Update available</string>
+    <string name="update_download">Download update</string>
+    <string name="update_install">Install now</string>
+    <string name="update_later">Later</string>
+    <string name="update_failed">Couldn\'t download the update</string>
+    <string name="update_current_new">Version %1$s → %2$s</string>
+    <string name="update_status_ready">Ready to download</string>
+    <string name="update_status_downloading">Downloading… %1$d%%</string>
+    <string name="update_status_done">Download complete — ready to install</string>
+    <string name="update_status_failed">Download failed. Tap Download to retry.</string>
+</resources>

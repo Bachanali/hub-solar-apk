@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="solar_navy">#071B33</color>
+    <color name="solar_blue">#123E63</color>
+    <color name="solar_gold">#FFC93C</color>
+    <color name="solar_orange">#FF8A3D</color>
+    <color name="solar_white">#FFFFFF</color>
+    <color name="solar_muted">#B9D2E6</color>
+</resources>
