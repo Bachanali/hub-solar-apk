@@ -492,13 +492,10 @@ public class MainActivity extends Activity {
         updateInstallBtn.setOnClickListener(v -> {
             if (updateDownloadedUri != null) promptInstall(updateDownloadedUri);
         });
-        view.findViewById(R.id.update_later).setOnClickListener(v -> {
-            // "Later" only dismisses this popup for the current session.
-            // It must appear again on the next app launch.
-            if (updateDialog != null) updateDialog.dismiss();
-        });
-
         updateDialog = new AlertDialog.Builder(this).setView(view).create();
+        // Update is mandatory: the popup cannot be dismissed with Back or a tap outside.
+        updateDialog.setCancelable(false);
+        updateDialog.setCanceledOnTouchOutside(false);
         updateDialog.setOnDismissListener(d -> {
             handler.removeCallbacks(updateProgressTask);
             updateDialog = null;

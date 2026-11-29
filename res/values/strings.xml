@@ -19,7 +19,6 @@
     <string name="update_title">Update available</string>
     <string name="update_download">Download update</string>
     <string name="update_install">Install now</string>
-    <string name="update_later">Later</string>
     <string name="update_failed">Couldn\'t download the update</string>
     <string name="update_current_new">Version %1$s → %2$s</string>
     <string name="update_status_ready">Ready to download</string>

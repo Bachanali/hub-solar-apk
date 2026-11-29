@@ -90,14 +90,4 @@
             android:textStyle="bold"
             android:visibility="gone" />
     </LinearLayout>
-
-    <Button
-        android:id="@+id/update_later"
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:background="?android:attr/selectableItemBackground"
-        android:text="@string/update_later"
-        android:textColor="@color/solar_muted"
-        android:textSize="13sp" />
 </LinearLayout>
