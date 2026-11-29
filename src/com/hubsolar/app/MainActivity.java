@@ -42,6 +42,10 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -521,7 +525,9 @@ public class MainActivity extends Activity {
             DownloadManager.Request req = new DownloadManager.Request(Uri.parse(apkUrl));
             req.setMimeType("application/vnd.android.package-archive");
             req.setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
-            req.setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS,
+            // App-specific location: DownloadManager returns a grantable content:// Uri,
+            // which is required by Android 7+ for installing from another app.
+            req.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS,
                     "HubSolar_v" + versionName + ".apk");
             updateDownloadId = dm.enqueue(req);
             handler.removeCallbacks(updateProgressTask);
@@ -549,12 +555,31 @@ public class MainActivity extends Activity {
             return;
         }
         try {
+            Uri installUri = uri;
+            // Android 7+ never allows a file:// Uri to be handed to another app.
+            if ("file".equalsIgnoreCase(uri.getScheme())) {
+                File cached = new File(getCacheDir(), "update.apk");
+                copyFile(new File(uri.getPath()), cached);
+                installUri = Uri.parse("content://com.hubsolar.app.updateprovider/update.apk");
+            }
             Intent intent = new Intent(Intent.ACTION_VIEW);
-            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.setDataAndType(installUri, "application/vnd.android.package-archive");
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
             startActivity(intent);
         } catch (Exception e) {
             Toast.makeText(this, R.string.update_failed, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static void copyFile(File from, File to) throws IOException {
+        try (FileInputStream in = new FileInputStream(from);
+             FileOutputStream out = new FileOutputStream(to)) {
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) {
+                out.write(buf, 0, n);
+            }
+            out.flush();
         }
     }
 
