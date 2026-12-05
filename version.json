@@ -1,6 +1,6 @@
 {
-  "versionCode": 18,
-  "versionName": "2.7",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=2.7",
-  "notes": "Address change to root URL"
+  "versionCode": 29,
+  "versionName": "3.8",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=3.8",
+  "notes": "Exact clone of Hub Energy secure pattern — Keystore credentials, encoded URL, robust export/update"
 }
