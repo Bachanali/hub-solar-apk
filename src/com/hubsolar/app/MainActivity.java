@@ -72,7 +72,7 @@ import org.json.JSONObject;
  */
 public class MainActivity extends Activity {
 
-    private static final String TARGET_URL = "https://feroze1888-hub-scada.tail5b9279.ts.net/hubsolardata";
+    private static final String TARGET_URL = "https://feroze1888-hub-scada.tail5b9279.ts.net";
     private static final String ALLOWED_HOST = "feroze1888-hub-scada.tail5b9279.ts.net";
     private static final long LOAD_TIMEOUT_MS = 25000L;
     private static final long AUTO_RETRY_GAP_MS = 1500L;
