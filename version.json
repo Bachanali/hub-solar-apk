@@ -1,6 +1,6 @@
 {
-  "versionCode": 29,
-  "versionName": "3.8",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=3.8",
-  "notes": "Exact clone of Hub Energy secure pattern — Keystore credentials, encoded URL, robust export/update"
+  "versionCode": 30,
+  "versionName": "3.9",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=3.9",
+  "notes": "Clone of Hub Energy v3.9: cache/history kept 30 days, fresh session each launch, LOAD_DEFAULT cache"
 }

@@ -92,6 +92,8 @@ public class MainActivity extends Activity {
     private static final String KEY_PASSWORD = "secret";
     private static final String KEY_LAST_AUTO = "last_auto_login";
     private static final String KEY_COOKIES = "cookies";
+    private static final String KEY_LAST_WEB_CLEAR = "last_web_clear";
+    private static final long WEB_CLEAR_INTERVAL_MS = 30L * 24L * 60L * 60L * 1000L;
 
     private static final int MAX_AUTO_LOGIN = 3;
     private static final long AUTO_LOGIN_GAP_MS = 15000L;
@@ -410,7 +412,8 @@ public class MainActivity extends Activity {
         retryButton.setOnClickListener(v -> attemptLoad());
 
         applyFullscreen();
-        clearWebHistory();
+        clearSessionOnLaunch();
+        maybeClearWebData();
         configureWebView();
         attemptLoad();
         fadeSplash();
@@ -474,8 +477,8 @@ public class MainActivity extends Activity {
         settings.setGeolocationEnabled(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(MOBILE_USER_AGENT);
-        // Har navigation fresh server se aayegi — koi cached page nahi.
-        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
+        // Cache 30 din tak rakho — page load fast aur data bachta hai.
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
 
         webView.setHorizontalScrollBarEnabled(false);
         webView.setVerticalScrollBarEnabled(false);
@@ -833,8 +836,6 @@ public class MainActivity extends Activity {
         }
 
         webView.stopLoading();
-        webView.clearCache(true);
-        webView.clearHistory();
         webView.loadUrl(TARGET_URL);
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
     }
@@ -845,30 +846,35 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(timeoutTask);
         hideLoading(false);
         webView.stopLoading();
-        webView.clearHistory();
         webView.setVisibility(View.GONE);
         errorTitle.setText(title);
         errorDetail.setText(detail);
         errorView.setVisibility(View.VISIBLE);
     }
 
-    /**
-     * Har cold start par purana browsing state mitao: cached pages, back/forward history,
-     * form data, local/session storage aur cookies. Isse hamesha fresh login hota hai —
-     * credentials encrypted store se auto-fill hote hain, purana session nahi.
-     */
-    private void clearWebHistory() {
+    /** Har launch par session mitao — fresh login (credentials tap-to-fill se). */
+    private void clearSessionOnLaunch() {
         try {
-            webView.clearCache(true);
-            webView.clearHistory();
-            webView.clearFormData();
-            android.webkit.WebStorage.getInstance().deleteAllData();
             CookieManager cm = CookieManager.getInstance();
             cm.removeAllCookies(null);
             cm.flush();
             secure.remove(KEY_COOKIES);
+        } catch (Exception ignored) { }
+    }
+
+    /** Cache/history/storage sirf 30 din me ek baar clear karo — warna preserve rakho. */
+    private void maybeClearWebData() {
+        try {
+            long last = prefs.getLong(KEY_LAST_WEB_CLEAR, 0L);
+            long now = System.currentTimeMillis();
+            if (last != 0L && now - last < WEB_CLEAR_INTERVAL_MS) return;
+            webView.clearCache(true);
+            webView.clearHistory();
+            webView.clearFormData();
+            android.webkit.WebStorage.getInstance().deleteAllData();
+            prefs.edit().putLong(KEY_LAST_WEB_CLEAR, now).apply();
         } catch (Exception ignored) {
-            // Best effort: kiosk state clear hona chahiye, crash nahi.
+            // best effort
         }
     }
 
