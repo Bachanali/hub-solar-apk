@@ -1,6 +1,6 @@
 {
-  "versionCode": 33,
-  "versionName": "4.2",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.2",
-  "notes": "v4.2: clear cache on every launch and open login page directly (no dashboard flash)"
+  "versionCode": 34,
+  "versionName": "4.3",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.3",
+  "notes": "Mobile data proof: APK download 3 mirrors, longer timeouts; version check fresh sources only."
 }
