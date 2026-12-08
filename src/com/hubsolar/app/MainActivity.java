@@ -72,18 +72,11 @@ import org.json.JSONObject;
  */
 public class MainActivity extends Activity {
 
-    // Encoded at build time: no dashboard address appears in source, Git or APK strings.
-    private static final String TARGET_URL = decode(
-            "Mi4uKilgdXU8Pyg1ID9rYmJidzIvOHcpOTs+O3QuOzM2bzhjaG1jdC4pdDQ/Lg==");
-    private static final String ALLOWED_HOST = decode(
-            "PD8oNSA/a2JiYncyLzh3KTk7Pjt0LjszNm84Y2htY3QuKXQ0Py4=");
+    // Pages are served by LocalServer from the APK assets; data is proxied to the
+    // real dashboard server (its address is encoded inside LocalServer).
+    private static final String ALLOWED_HOST = "127.0.0.1";
+    private String targetUrl;
 
-    private static String decode(String encoded) {
-        byte[] raw = android.util.Base64.decode(encoded, android.util.Base64.NO_WRAP);
-        byte[] out = new byte[raw.length];
-        for (int i = 0; i < raw.length; i++) out[i] = (byte) (raw[i] ^ 0x5A);
-        return new String(out, java.nio.charset.StandardCharsets.UTF_8);
-    }
     private static final long LOAD_TIMEOUT_MS = 25000L;
     private static final long AUTO_RETRY_GAP_MS = 1500L;
 
@@ -329,6 +322,7 @@ public class MainActivity extends Activity {
             })();
             """;
 
+    private LocalServer localServer;
     private WebView webView;
     private View splashOverlay;
     private View loadingView;
@@ -412,6 +406,17 @@ public class MainActivity extends Activity {
         retryButton.setOnClickListener(v -> attemptLoad());
 
         applyFullscreen();
+
+        // Local loopback server: serves the bundled pages and proxies only the data
+        // API to the real dashboard server.
+        try {
+            localServer = new LocalServer(this);
+            localServer.start();
+            targetUrl = "http://127.0.0.1:" + localServer.getPort() + "/";
+        } catch (Exception e) {
+            targetUrl = null;
+        }
+
         clearSessionOnLaunch();
         maybeClearWebData();
         configureWebView();
@@ -635,7 +640,9 @@ public class MainActivity extends Activity {
     private static boolean isTargetUrl(String url) {
         if (url == null || url.startsWith("chrome-error:")) return false;
         Uri uri = Uri.parse(url);
-        if (uri == null || !"https".equalsIgnoreCase(uri.getScheme())) return false;
+        if (uri == null) return false;
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return false;
         String host = uri.getHost();
         return host != null && host.equalsIgnoreCase(ALLOWED_HOST);
     }
@@ -835,8 +842,13 @@ public class MainActivity extends Activity {
             return;
         }
 
+        if (targetUrl == null) {
+            showError(getString(R.string.error_title), getString(R.string.error_generic_detail));
+            return;
+        }
+
         webView.stopLoading();
-        webView.loadUrl(TARGET_URL);
+        webView.loadUrl(targetUrl);
         handler.postDelayed(timeoutTask, LOAD_TIMEOUT_MS);
     }
 
@@ -1406,6 +1418,10 @@ public class MainActivity extends Activity {
             }
         }
         updateDialog = null;
+        if (localServer != null) {
+            localServer.stop();
+            localServer = null;
+        }
         if (webView != null) {
             webView.destroy();
             webView = null;
