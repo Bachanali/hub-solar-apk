@@ -412,14 +412,15 @@ public class MainActivity extends Activity {
         try {
             localServer = new LocalServer(this);
             localServer.start();
-            targetUrl = "http://127.0.0.1:" + localServer.getPort() + "/";
+            // Direct login page — no cached dashboard flash.
+            targetUrl = "http://127.0.0.1:" + localServer.getPort() + "/login";
         } catch (Exception e) {
             targetUrl = null;
         }
 
-        clearSessionOnLaunch();
-        maybeClearWebData();
         configureWebView();
+        clearSessionOnLaunch();
+        clearWebDataAlways();
         attemptLoad();
         fadeSplash();
         handler.postDelayed(this::checkForUpdate, 1200L);   // silent background check
@@ -874,17 +875,19 @@ public class MainActivity extends Activity {
         } catch (Exception ignored) { }
     }
 
-    /** Cache/history/storage sirf 30 din me ek baar clear karo — warna preserve rakho. */
-    private void maybeClearWebData() {
+    /** Har launch par cache/history/storage sab clear — direct login page dikhe. */
+    private void clearWebDataAlways() {
         try {
-            long last = prefs.getLong(KEY_LAST_WEB_CLEAR, 0L);
-            long now = System.currentTimeMillis();
-            if (last != 0L && now - last < WEB_CLEAR_INTERVAL_MS) return;
-            webView.clearCache(true);
-            webView.clearHistory();
-            webView.clearFormData();
-            android.webkit.WebStorage.getInstance().deleteAllData();
-            prefs.edit().putLong(KEY_LAST_WEB_CLEAR, now).apply();
+            if (webView != null) {
+                webView.clearCache(true);
+                webView.clearHistory();
+                webView.clearFormData();
+                android.webkit.WebStorage.getInstance().deleteAllData();
+            }
+            CookieManager cm = CookieManager.getInstance();
+            cm.removeAllCookies(null);
+            cm.flush();
+            prefs.edit().remove(KEY_LAST_WEB_CLEAR).apply();
         } catch (Exception ignored) {
             // best effort
         }

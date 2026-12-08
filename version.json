@@ -1,6 +1,6 @@
 {
-  "versionCode": 32,
-  "versionName": "4.1",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.1",
-  "notes": "v4.1: pages bundled locally in the APK, only data API from the server; pages still render when server is down"
+  "versionCode": 33,
+  "versionName": "4.2",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.2",
+  "notes": "v4.2: clear cache on every launch and open login page directly (no dashboard flash)"
 }
