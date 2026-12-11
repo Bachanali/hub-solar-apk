@@ -78,6 +78,12 @@
       <a href="/connectivity" class="navlink nav-admin perm-gated flex items-center gap-3 px-5 py-3">🔗️ Connectivity</a>
       <a href="/users" class="navlink nav-admin perm-gated flex items-center gap-3 px-5 py-3">👤️ User Management</a>
     </nav>
+    <div class="px-5 py-4 text-[11px]" style="border-top:1px solid var(--border);color:var(--text-dim)">
+      <div class="flex items-center justify-between">
+        <span id="userBadge" class="metric"></span>
+        <button id="logoutBtn" class="btn" style="padding:.2rem .55rem">Logout</button>
+      </div>
+    </div>
   </aside>
   <div class="flex-1 min-w-0">
   <header class="px-7 py-4 flex flex-wrap items-center gap-3">
@@ -173,7 +179,7 @@
     </div>
   </main>
   </div>
-  <script defer src="/static/js/department.js?v=20261125j"></script>
+  <script defer src="/static/js/department.js?v=20261211a"></script>
   <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
   <script defer src="/static/js/sidebar-alarms.js?v=20261126a"></script>
   <script defer src="/static/js/alarm-popup.js?v=20261205c"></script>

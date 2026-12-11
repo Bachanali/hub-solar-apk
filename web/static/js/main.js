@@ -1003,6 +1003,12 @@ async function loadUsers(opts){
     const d=await getJSON("/api/users");
     const onlineCount=d.users.filter(u=>u.online).length;
     $("userRows").innerHTML=d.users.map(u=>{
+      // Login source: device/browser + IP (kahan se online hua)
+      const dl=(u.last_login_device||"").toLowerCase();
+      const devIcon=!u.last_login_device?"":((dl.indexOf("android")>=0||dl.indexOf("iphone")>=0||dl.indexOf("ipad")>=0||dl.indexOf("phone")>=0)?"📱":"💻");
+      const devCell=u.last_login_device
+        ? `<div>${devIcon} ${u.last_login_device}</div>`
+        : `<span style="color:var(--text-dim)">—</span>`;
       const dot=u.online
         ? `<span style="color:var(--ok)">●</span> Online`
         : (u.last_active
@@ -1012,6 +1018,7 @@ async function loadUsers(opts){
       <td class="py-2 pr-3 font-semibold">${u.username}</td><td class="pr-3">${u.full_name||"—"}</td>
       <td class="pr-3">${roleCell(u)}</td><td class="pr-3">${u.enabled?"Yes":"No"}</td>
       <td class="pr-3 text-sm">${dot}</td>
+      <td class="pr-3 text-sm">${devCell}</td>
       <td><button class="btn" style="padding:.15rem .5rem" data-uedit="${u.id}">Edit</button>
       <button class="btn btn-danger" style="padding:.15rem .5rem" data-udel="${u.id}" data-uname="${u.username}">Del</button></td></tr>`;
     }).join("");

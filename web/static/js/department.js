@@ -58,6 +58,11 @@ function applyTheme(){ document.documentElement.setAttribute("data-theme","light
 function applyRoleNav(){
   fetch("/api/me").then(r=>r.ok?r.json():null).then(me=>{
     if(!me||!me.role) return;
+    // Sidebar footer: user badge + Logout (weather/main pages jaisa hi)
+    const ub=document.getElementById("userBadge");
+    if(ub) ub.textContent=`${me.username} · ${me.role}`;
+    const lb=document.getElementById("logoutBtn");
+    if(lb) lb.onclick=async()=>{try{await fetch("/api/logout",{method:"POST"});}catch(e){}window.location.href="/login";};
     const canConfig=me.role==="admin"||me.role==="operator";
     const perms=me.perms||[];
     const isAdmin=me.role==="admin";
