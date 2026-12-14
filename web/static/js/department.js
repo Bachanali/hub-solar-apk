@@ -312,7 +312,8 @@ async function drawMppt(){
 function stackedBar(canvasId,labels,datasets,existing){
   const pal=PALETTE();
   const ds=datasets.map((s)=>({label:s.label,data:s.data,backgroundColor:colorFor(s.label),stack:"kwh",borderRadius:3,maxBarThickness:34}));
-  const sc=proScales("",{x:{stacked:true,ticks:{color:cv("--text-dim"),padding:8},grid:{display:false},border:{display:false}}});
+  const sc=proScales("",{x:{stacked:true,ticks:{color:cv("--text-dim"),padding:8,
+    autoSkip:false,minRotation:0,maxRotation:90,font:{size:9}},grid:{display:false},border:{display:false}}});
   sc.y.stacked=true;
   return upsertChart(existing, canvasId, {type:"bar",data:{labels,datasets:ds},
     options:{responsive:true,maintainAspectRatio:false,interaction:{mode:"index",intersect:false},

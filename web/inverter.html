@@ -7,10 +7,10 @@
   <title>HUB Solar · Inverter</title>
   <link rel="stylesheet" href="/static/vendor/tailwind.css?v=20260714a" />
   <script defer src="/static/vendor/chart.umd.min.js?v=20260724h"></script>
-  <script defer src="/static/js/chart-mobile.js?v=20261127j"></script>
-  <script defer src="/static/js/tooltip-side.js?v=20260923q"></script>
+  <script defer src="/static/js/chart-mobile.js?v=20261214b"></script>
+  <script defer src="/static/js/tooltip-side.js?v=20261213b"></script>
   <link rel="stylesheet" href="/static/vendor/fonts.css?v=20260714a" />
-  <link rel="stylesheet" href="/static/css/mobile.css?v=20261127m" />
+  <link rel="stylesheet" href="/static/css/mobile.css?v=20261214a" />
   <style>
     /* local Tailwind ab <link> me hai (inline style se pehle), is liye 'hidden'
        ko explicit jeetna zaroori hai - warna d2ord/hidden panels dikhte rehte hain */
@@ -73,6 +73,15 @@
     ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:var(--border);border-radius:8px}
     .navlink{color:var(--text);text-decoration:none}
     .perm-gated{display:none!important}   /* patch48 — pehle paint se hidden */
+
+    /* Daily/Monthly kWh charts: default stacked; SIRF mobile landscape me
+       ek hi line me side-by-side (baqi sab views pehle jaise). */
+    .inv-energy-row{display:grid;gap:1rem;grid-template-columns:minmax(0,1fr)}
+    @media (orientation: landscape) and (max-height: 500px){
+      /* Daily kWh me 31 bars (zyada) -> usay zyada jagah; Monthly me sirf
+         12 (kam) -> thori kam width. Taqseem ~60/40. */
+      .inv-energy-row{grid-template-columns:2.3fr 1fr}
+    }
     .navlink:hover{background:var(--surface-2)}
     body.nav-collapsed #sidebar{display:none}
 
@@ -140,7 +149,7 @@
   </header>
 
   <main class="p-7 space-y-6">
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4" id="kpis"></div>
+    <div class="kpirow grid gap-4" id="kpis" style="grid-template-columns:repeat(4,minmax(0,1fr))"></div>
 
     <div class="text-xs mb-2 font-semibold" style="color:var(--text-dim)">All enabled tags (latest)</div>
     <div id="tagsStrip"></div>
@@ -180,6 +189,8 @@
       <div class="h-80"><canvas id="histChart"></canvas></div>
     </div>
 
+    <!-- Daily + Monthly kWh (mobile landscape me side-by-side) -->
+    <div class="inv-energy-row">
     <!-- Daily kWh -->
     <div class="surface chartcard rounded-xl p-5">
       <div class="flex flex-wrap items-center gap-2 mb-3">
@@ -201,9 +212,10 @@
       </div>
       <div class="h-64"><canvas id="monthlyChart"></canvas></div>
     </div>
+    </div>
   </main>
   </div>
-  <script defer src="/static/js/inverter.js?v=20261211a"></script>
+  <script defer src="/static/js/inverter.js?v=20261213a"></script>
   <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
   <script defer src="/static/js/sidebar-alarms.js?v=20261126a"></script>
   <script defer src="/static/js/alarm-popup.js?v=20261205c"></script>

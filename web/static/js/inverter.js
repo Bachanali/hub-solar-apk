@@ -455,7 +455,9 @@ function barChart(canvasId,labels,data,color,existing){
           title:(items)=>items&&items[0]&&items[0].label!=null?String(items[0].label):"",
           label:(c)=>`${fmt(c.parsed.y)} kWh`
         }})},
-      scales:{x:{ticks:{color:cv("--text-dim"),padding:8},grid:{display:false},border:{display:false}},
+      scales:{x:{ticks:{color:cv("--text-dim"),padding:8,autoSkip:false,
+                  minRotation:0,maxRotation:90,font:{size:9}},
+                 grid:{display:false},border:{display:false}},
               y:{ticks:{color:cv("--text-dim"),maxTicksLimit:6,padding:10},grid:{color:cv("--grid"),drawTicks:false},border:{display:false},beginAtZero:true}}}});
 }
 async function loadDaily(){

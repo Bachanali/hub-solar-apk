@@ -7,10 +7,10 @@
   <title>HUB Solar · Weather Station</title>
   <link rel="stylesheet" href="/static/vendor/tailwind.css?v=20260714a" />
   <script defer src="/static/vendor/chart.umd.min.js?v=20260724h"></script>
-  <script defer src="/static/js/chart-mobile.js?v=20261127j"></script>
-  <script defer src="/static/js/tooltip-side.js?v=20260923q"></script>
+  <script defer src="/static/js/chart-mobile.js?v=20261214b"></script>
+  <script defer src="/static/js/tooltip-side.js?v=20261213b"></script>
   <link rel="stylesheet" href="/static/vendor/fonts.css?v=20260714a" />
-  <link rel="stylesheet" href="/static/css/mobile.css?v=20261127m" />
+  <link rel="stylesheet" href="/static/css/mobile.css?v=20261214a" />
   <style>
     .hidden{display:none!important}
     :root,[data-theme="dark"]{--bg:#0b0f14;--surface:#121a23;--surface-2:#18222e;--border:#223040;--text:#e8eef5;--text-dim:#8aa0b5;--accent:#f5a623;--accent-strong:#0e968a;--accent-2:#38bdf8;--ok:#22c55e;--warn:#f59e0b;--offline:#64748b;--glow:0 0 0 1px var(--border),0 8px 30px rgba(0,0,0,.35)}
@@ -259,7 +259,7 @@
   </div>
 
   <script defer src="/static/js/gauges.js?v=20260819a"></script>
-  <script defer src="/static/js/weather.js?v=20261207c"></script>
+  <script defer src="/static/js/weather.js?v=20261213a"></script>
   <script>
   fetch("/api/me").then(r=>r.ok?r.json():null).then(me=>{
     if(!me||!me.role) return;

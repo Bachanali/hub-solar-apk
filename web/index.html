@@ -8,11 +8,11 @@
 
   <link rel="stylesheet" href="/static/vendor/tailwind.css?v=20260714a" />
   <script defer src="/static/vendor/chart.umd.min.js?v=20260724h"></script>
-  <script defer src="/static/js/chart-mobile.js?v=20261127j"></script>
-  <script defer src="/static/js/tooltip-side.js?v=20261111b"></script>
+  <script defer src="/static/js/chart-mobile.js?v=20261214b"></script>
+  <script defer src="/static/js/tooltip-side.js?v=20261213b"></script>
   <script defer src="/static/vendor/chartjs-plugin-datalabels.min.js?v=20260724h"></script>
   <link rel="stylesheet" href="/static/vendor/fonts.css?v=20260714a" />
-  <link rel="stylesheet" href="/static/css/mobile.css?v=20261127m" />
+  <link rel="stylesheet" href="/static/css/mobile.css?v=20261214a" />
 
   <style>
     /* ---------------------------------------------------------------------
@@ -228,6 +228,11 @@
     .d2legi .dot{width:8px;height:8px;border-radius:99px;flex:none}
     .d2legi b{color:var(--text);font-weight:600}
     .kpi-click{cursor:pointer}
+    /* Dashboard/Plant-overview ke Daily+Monthly kWh pairs: default stacked;
+       desktop (>=1280) 2 equal; SIRF mobile landscape me ~70/30 (inverter jaisa). */
+    .en-row{display:grid;gap:1.5rem;grid-template-columns:minmax(0,1fr)}
+    @media (min-width:1280px){.en-row{grid-template-columns:repeat(2,minmax(0,1fr))}}
+    @media (orientation:landscape) and (max-height:500px){.en-row{grid-template-columns:2.3fr 1fr}}
     /* chart cards: header divider + hover */
     .chart-card{position:relative}
     .chart-card:hover{box-shadow:0 0 0 1px var(--border),0 12px 30px rgba(0,0,0,.28)}
@@ -340,7 +345,7 @@
           <a href="/dashboard2" class="d2tab">Live Summary</a>
         </div>
       </div>
-      <div id="widget-kpis" data-widget="kpis" class="kpirow grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div id="widget-kpis" data-widget="kpis" class="kpirow grid gap-4" style="grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))">
         <div class="surface rounded-xl p-5 kpi-click" data-kpi-kind="power" data-kpi-href="/dashboard2">
           <div class="kpi-label">⚡ Active Power</div>
           <div class="mt-2 metric text-3xl font-semibold" id="kpiPower">— <span class="text-base">kW</span></div>
@@ -428,7 +433,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div class="en-row">
         <div class="surface rounded-xl p-5 chart-card">
           <div class="flex flex-wrap items-center gap-2 mb-3">
             <h2 class="panel-title font-semibold">Departments · Daily kWh</h2>
@@ -459,7 +464,7 @@
           <a href="/dashboard2" class="d2tab">Live Summary</a>
         </div>
       </div>
-      <div id="widget-kpis2" class="kpirow grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div id="widget-kpis2" class="kpirow grid gap-4" style="grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))">
         <div class="surface rounded-xl p-5 kpi-click" data-kpi-kind="power" data-kpi-href="/dashboard2">
           <div class="kpi-label">⚡ Active Power</div>
           <div class="mt-2 metric text-3xl font-semibold" id="pokpiPower">— <span class="text-base">kW</span></div>
@@ -547,7 +552,7 @@
         </div>
       </div>
 
-      <div class="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div class="en-row">
         <div class="surface rounded-xl p-5 chart-card">
           <div class="flex flex-wrap items-center gap-2 mb-3">
             <h2 class="panel-title font-semibold">Plant · Daily kWh</h2>
@@ -582,7 +587,7 @@
       </div>
 
       <!-- KPI strip -->
-      <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="kpirow grid gap-4" style="grid-template-columns:repeat(auto-fit,minmax(min(112px,100%),1fr))">
         <div class="surface rounded-xl px-5 py-4 d2kpi kpi-click" data-kpi-kind="power" data-kpi-href="/plant-overview">
           <div class="d2kpi-l">⚡ Plant Active Power</div>
           <div class="d2kpi-v"><span id="d2kTotKw">0.0</span> <span class="d2kpi-u">kW</span></div>
@@ -1605,7 +1610,7 @@
     </div>
   </div>
 
-  <script defer src="/static/js/main.js?v=20261211b"></script>
+  <script defer src="/static/js/main.js?v=20261213b"></script>
   <script defer src="/static/js/alarm-popup.js?v=20261205c"></script>
   <script>document.addEventListener('contextmenu', e => e.preventDefault());</script>
 </body>

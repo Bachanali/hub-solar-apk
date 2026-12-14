@@ -445,6 +445,11 @@ function exportChart(id) {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/* Saare din (01-31) x-axis par dikhao — kWh charts jaisa (zaroori par rotate). */
+const WEATHER_ALL_X = { ticks: { color: cv("--text-dim"), padding: 8,
+  autoSkip:false, minRotation:0, maxRotation:90, font:{size:9} },
+  grid: { display:false }, border: { display:false } };
+
 /* ---------------- daily summary (full month) ---------------- */
 async function loadDaily() {
   try {
@@ -476,7 +481,8 @@ async function loadDaily() {
             } }) },
           scales: {
             x: { stacked: true,
-                 ticks: { color: cv("--text-dim"), maxTicksLimit: 10, padding: 8 },
+                 ticks: { color: cv("--text-dim"), padding: 8,
+                   autoSkip:false, minRotation:0, maxRotation:90, font:{size:9} },
                  grid: { display: false }, border: { display: false } },
             y: { stacked: true, beginAtZero: true,
                  ticks: { color: cv("--text-dim"), maxTicksLimit: 6, padding: 10 },
@@ -500,7 +506,7 @@ async function loadDaily() {
               title: (items) => items && items[0] && items[0].label != null ? String(items[0].label) : "",
               label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 0)} W/m²`
             } }) },
-          scales: proScales("W/m²") }
+          scales: proScales("W/m²", { x: WEATHER_ALL_X }) }
       });
       charts.bTmp = upsertChart(charts.bTmp, "bTmp", {
         type: "bar",
@@ -522,6 +528,7 @@ async function loadDaily() {
                 : `${c.dataset.label}: ${fmt(c.parsed.y, 1)} °C`
             } }) },
           scales: proScales("°C", {
+            x: WEATHER_ALL_X,
             y1: { position: "right", min: 0, max: 100, beginAtZero: true,
                   ticks: { color: cv("--text-dim"), padding: 8, stepSize: 25 },
                   grid: { display: false }, border: { display: false },

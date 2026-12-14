@@ -376,7 +376,7 @@ function proScales(unit, extra){
 // sirf ~8 labels nikalte the — 30 din me ~8 aur 12 mahino me ~8 ("adhi dates /
 // months"). Yahan autoSkip OFF + high limit = POORE labels ek saath.
 // 🔔 patch94 — discrete period bars bhi waisi hi rakhi hain jaise pehle thi.
-const PERIOD_X_TICKS={autoSkip:false,maxTicksLimit:40,maxRotation:0,minRotation:0,font:{size:11},padding:4};
+const PERIOD_X_TICKS={autoSkip:false,maxTicksLimit:40,maxRotation:90,minRotation:0,font:{size:9},padding:4};
 function periodScales(){
   const s=proScales("");
   s.x.ticks=Object.assign({},s.x.ticks,PERIOD_X_TICKS);

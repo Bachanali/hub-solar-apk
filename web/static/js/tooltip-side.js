@@ -71,6 +71,24 @@
         return;
       }
 
+      /* Bahut tags (jaise inverter ke 30+ strings/MPPT) par lambi single-column
+         list viewport se bahar chali jati thi — values parh nahi sakte the.
+         10+ items par 2-3 column grid me compact kar do (sab values dikhti
+         hain, tip chhota rehta hai). */
+      var nBody = (tip.body || []).length;
+      var multi = nBody > 10;
+      /* Mobile landscape (chhoti height ~390px): utni hi rows dikhao jitni
+         screen me fit hongi, baaki values columns me baant do — tag values
+         viewport se bahar nahi jayengi. Desktop par pehle jaisa hi. */
+      var vh = window.innerHeight || 900;
+      var maxRows = vh < 500 ? Math.max(8, Math.floor((vh - 90) / 15)) : 40;
+      var cols = 1;
+      if (multi) cols = Math.min(4, Math.max(2, Math.ceil(nBody / maxRows)));
+      el.style.maxWidth = ["300px", "300px", "380px", "560px", "700px"][cols] || "300px";
+      el.style.font = (multi && vh < 500)
+        ? "10px/1.3 'IBM Plex Mono',ui-monospace,monospace"
+        : "11px/1.45 'IBM Plex Mono',ui-monospace,monospace";
+
       var html = "";
       if (tip.title && tip.title.length) {
         html += '<div style="font:600 12px/1.3 \'IBM Plex Sans\',system-ui,sans-serif;margin:0 0 6px;color:#111827">' +
@@ -79,6 +97,9 @@
       if (tip.beforeBody && tip.beforeBody.length) {
         html += '<div style="margin:0 0 4px;color:#6b7280">' +
           tip.beforeBody.map(esc).join("<br>") + "</div>";
+      }
+      if (multi) {
+        html += '<div style="display:grid;grid-template-columns:repeat(' + cols + ',minmax(0,1fr));column-gap:16px">';
       }
       tip.body.forEach(function (line, i) {
         var cols = (tip.labelColors && tip.labelColors[i]) || null;
@@ -123,7 +144,7 @@
         }
         var lines = (line && line.lines) || (typeof line === "string" ? [line] : []);
         lines.forEach(function (s) {
-          html += '<div style="display:flex;align-items:center;gap:6px;margin:2px 0">' +
+          html += '<div style="display:flex;align-items:center;gap:6px;margin:' + (multi ? 1 : 2) + 'px 0">' +
             '<span style="width:8px;height:8px;border-radius:50%;background:' + esc(dot) +
             ';flex:0 0 auto;box-shadow:0 0 0 1px rgba(0,0,0,.06)"></span>' +
             '<span style="color:' + esc(txt) + '">' + esc(s) + "</span></div>";
@@ -132,6 +153,7 @@
           html += '<div style="color:#6b7280">' + line.after.map(esc).join("<br>") + "</div>";
         }
       });
+      if (multi) html += "</div>";
       if (tip.afterBody && tip.afterBody.length) {
         html += '<div style="margin-top:4px;color:#6b7280">' +
           tip.afterBody.map(esc).join("<br>") + "</div>";
