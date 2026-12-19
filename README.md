@@ -57,4 +57,4 @@ It bumps the version, rebuilds the APK and `version.json`, then commits and push
 
 - No dashboard address, username or password appears in this repository or in the app UI.
 - Sensitive values are encrypted with a device-bound Android Keystore key; only ciphertext is stored.
-- Backups and screenshots are disabled; third-party cookies, WebView autofill and password saving are off; cleartext traffic is blocked; navigation is limited to the configured host.
+- Backups are disabled and third-party cookies, WebView autofill and password saving are off; cleartext traffic is blocked; navigation is limited to the configured host. Screenshots are allowed.
