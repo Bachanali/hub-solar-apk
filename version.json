@@ -1,6 +1,6 @@
 {
-  "versionCode": 38,
-  "versionName": "4.3.4",
-  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.3.4",
-  "notes": "v4.3.4: allow screenshots and top-swipe (notification shade)"
+  "versionCode": 39,
+  "versionName": "4.3.5",
+  "apkUrl": "https://raw.githubusercontent.com/Bachanali/hub-solar-apk/main/HubSolar.apk?v=4.3.5",
+  "notes": "v4.3.5: re-render latest solar-monitor pages (legend dropdown live binding fix)"
 }

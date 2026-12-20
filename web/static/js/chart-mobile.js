@@ -55,12 +55,25 @@
       const sp=document.createElement("span"); sp.className="chart-legend-sw"; sp.style.background=swatch(it.color);
       const tx=document.createElement("span"); tx.textContent=it.label;
       cb.addEventListener("change",()=>{
-        if(it.kind==="ds") ds[it.i].hidden=!cb.checked;
-        else chart.toggleDataVisibility(it.i);
-        chart.update("none");
+        /* 🔔 LIVE lookup: filter lagane par chart.data.datasets NAYA array hota
+           hai — yahan captured purana `ds` pakadna toggle ko bilkul-bekaar kar
+           deta tha (checkbox hilta tha, chart nahi badalta). */
+        try{
+          if(it.kind==="ds"){
+            const live=(chart.data.datasets||[])[it.i];
+            if(live) live.hidden=!cb.checked;
+          }else if(it.i < (chart.data.labels||[]).length){
+            chart.toggleDataVisibility(it.i);
+          }
+          chart.update("none");
+        }catch(e){}
       });
       row.appendChild(cb);row.appendChild(bx);row.appendChild(sp);row.appendChild(tx);body.appendChild(row);
     });
+    /* Checkbox states live rakho (filter ke baad chart ki haalat badal jati
+       hai) — det apne rows yaad rakhta hai, syncStates har update par chal
+       kar checked/hidden ko chart ke saath match karta hai. */
+    det._rows=items.map((it,i)=>({cb:body.querySelectorAll("input[type=checkbox]")[i],it}));
     /* 🔔 Legend dropdown ko chart ke HEADER me rakho — period select / export
        button (doosre dropdowns) ke saath EK hi line me. Har chart par same
        jagah; plot area par ab float nahi karta. Header na mile (koi badi
@@ -125,6 +138,19 @@
       else t[k]=o[k];
     });
   }
+  function syncStates(chart){
+    const det=chart.__mobileLegend;
+    if(!det||!det._rows) return;
+    const ds=chart.data.datasets||[];
+    det._rows.forEach(r=>{
+      try{
+        if(!r.cb) return;
+        if(r.it.kind==="ds"){ const d=ds[r.it.i]; if(d) r.cb.checked=!d.hidden; }
+        else r.cb.checked=(r.it.i < (chart.data.labels||[]).length)
+              ? !!chart.getDataVisibility(r.it.i) : false;
+      }catch(e){}
+    });
+  }
   function sync(chart){
     if(!chart.canvas) return;
     snapTicks(chart);
@@ -143,6 +169,7 @@
       && window.innerHeight<=500;
     if(p||lp){
       const added=orig?addDropdown(chart):false;
+      if(added) syncStates(chart);
       if(added && chart.options&&chart.options.plugins&&chart.options.plugins.legend) chart.options.plugins.legend.display=false;
       // 🔔 patch97b — portrait LINE charts ki plot area chhoti (~170-260px) hoti hai;
       // 6 time-labels overlap karte the. Type ke hisaab se 3 (line) / 6 (bar).
